@@ -1,0 +1,144 @@
+import { db, type Category, type Item } from './db'
+
+export const BACKUP_FORMAT = 'personal-inventory-backup'
+export const BACKUP_VERSION = 1
+
+interface PhotoJSON {
+  id: string
+  itemId: string
+  type: string
+  data: string // base64
+  createdAt: number
+}
+
+export interface Backup {
+  format: typeof BACKUP_FORMAT
+  version: number
+  exportedAt: string
+  categories: Category[]
+  items: Item[]
+  photos: PhotoJSON[]
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  }
+  return btoa(bin)
+}
+
+function base64ToBlob(data: string, type: string): Blob {
+  const bin = atob(data)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return new Blob([bytes], { type })
+}
+
+export async function exportBackup(includePhotos = true): Promise<Backup> {
+  const [categories, items, photos] = await Promise.all([
+    db.categories.toArray(),
+    db.items.toArray(),
+    includePhotos ? db.photos.toArray() : Promise.resolve([]),
+  ])
+  return {
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+    categories,
+    items,
+    photos: await Promise.all(
+      photos.map(async (p) => ({
+        id: p.id,
+        itemId: p.itemId,
+        type: p.blob.type || 'image/jpeg',
+        data: await blobToBase64(p.blob),
+        createdAt: p.createdAt,
+      })),
+    ),
+  }
+}
+
+/**
+ * Imports a backup. `merge` upserts by id (newer `updatedAt` wins for items/categories);
+ * `replace` wipes local data first.
+ */
+export async function importBackup(raw: unknown, mode: 'merge' | 'replace') {
+  const b = raw as Partial<Backup>
+  if (!b || b.format !== BACKUP_FORMAT || !Array.isArray(b.items) || !Array.isArray(b.categories)) {
+    throw new Error('Not a Personal Inventory backup file.')
+  }
+  if ((b.version ?? 0) > BACKUP_VERSION) {
+    throw new Error('This backup was made by a newer version of the app.')
+  }
+  const photos = (b.photos ?? []).map((p) => ({
+    id: p.id,
+    itemId: p.itemId,
+    blob: base64ToBlob(p.data, p.type),
+    createdAt: p.createdAt,
+  }))
+  await db.transaction('rw', db.items, db.categories, db.photos, async () => {
+    if (mode === 'replace') {
+      await Promise.all([db.items.clear(), db.categories.clear(), db.photos.clear()])
+      await db.categories.bulkPut(b.categories!)
+      await db.items.bulkPut(b.items!)
+      await db.photos.bulkPut(photos)
+      return
+    }
+    const newer = async <T extends { id: string; updatedAt: number }>(
+      table: typeof db.items | typeof db.categories,
+      rows: T[],
+    ) => {
+      const existing = await table.bulkGet(rows.map((r) => r.id))
+      return rows.filter((r, i) => !existing[i] || existing[i]!.updatedAt <= r.updatedAt)
+    }
+    await db.categories.bulkPut(await newer(db.categories, b.categories!))
+    await db.items.bulkPut(await newer(db.items, b.items!))
+    await db.photos.bulkPut(photos)
+  })
+  return { items: b.items.length, categories: b.categories.length, photos: photos.length }
+}
+
+function csvCell(v: unknown): string {
+  const s = v === undefined || v === null ? '' : String(v)
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+
+/** Flat CSV of all items, with one column per category attribute and custom attribute name. */
+export async function exportCSV(): Promise<string> {
+  const [items, categories] = await Promise.all([db.items.toArray(), db.categories.toArray()])
+  const cats = new Map(categories.map((c) => [c.id, c]))
+  const extra = new Set<string>()
+  const rows = items.map((it) => {
+    const cat = it.categoryId ? cats.get(it.categoryId) : undefined
+    const ext: Record<string, string> = {}
+    for (const def of cat?.attributes ?? []) {
+      const v = it.attributes[def.id]
+      if (v !== undefined && v !== '') ext[def.name] = String(v)
+    }
+    for (const c of it.customAttributes) ext[c.name] = c.value
+    Object.keys(ext).forEach((k) => extra.add(k))
+    return { it, cat, ext }
+  })
+  const base = ['Name', 'Category', 'Serial number', 'UPC', 'Price', 'Purchase date', 'Location', 'Condition', 'Quantity', 'Notes']
+  const extraCols = [...extra].sort()
+  const lines = [[...base, ...extraCols].map(csvCell).join(',')]
+  for (const { it, cat, ext } of rows) {
+    lines.push(
+      [it.name, cat?.name, it.serialNumber, it.upc, it.price, it.purchaseDate, it.location, it.condition, it.quantity, it.notes, ...extraCols.map((c) => ext[c])]
+        .map(csvCell)
+        .join(','),
+    )
+  }
+  return lines.join('\r\n')
+}
+
+export function download(filename: string, content: BlobPart, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
