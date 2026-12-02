@@ -11,6 +11,7 @@
   --danger: #c4372b;
   --radius: 12px;
   --tabbar-h: 60px;
+  --display: 'Archivo Black', system-ui, sans-serif;
   color-scheme: light dark;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   line-height: 1.45;
@@ -32,7 +33,7 @@
 html, body { margin: 0; background: var(--bg); color: var(--text); }
 body { min-height: 100dvh; }
 a { color: var(--accent); }
-h1 { font-size: 1.5rem; margin: 0.25rem 0 1rem; }
+h1 { font-family: var(--display); font-weight: 400; font-size: 1.45rem; letter-spacing: 0.01em; margin: 0.25rem 0 1rem; }
 h2 { font-size: 1.1rem; margin: 0 0 0.5rem; }
 h3 { font-size: 0.95rem; margin: 1rem 0 0.5rem; }
 .muted { color: var(--muted); }
@@ -45,7 +46,8 @@ h3 { font-size: 0.95rem; margin: 1rem 0 0.5rem; }
   padding: calc(env(safe-area-inset-top) + 0.6rem) 1rem 0.6rem;
   background: var(--navy); color: #f4f1e8;
 }
-.brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; font-size: 1.15rem; letter-spacing: -0.2px; }
+.brand { display: flex; align-items: center; gap: 0.55rem; }
+.wordmark { font-family: var(--display); font-size: 1.2rem; letter-spacing: 0.03em; line-height: 1; }
 .brand img { border-radius: 7px; }
 .brand .wordmark span { color: var(--brass); }
 .topbar .icon-btn { color: inherit; border-color: rgb(255 255 255 / 0.25); }
@@ -101,6 +103,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .thumb-empty { display: grid; place-items: center; background: var(--border); color: var(--muted); font-weight: 700; }
 
 .empty { text-align: center; padding: 3rem 1rem; }
+.empty h2 { font-family: var(--display); font-weight: 400; }
 .fab {
   position: fixed; right: 1.25rem; bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 1rem); z-index: 9;
   width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;

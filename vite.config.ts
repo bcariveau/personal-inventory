@@ -26,7 +26,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest,woff2}'],
         // OCR engine + language data (~7 MB) are cached on first use rather than at install.
         globIgnores: ['ocr/**'],
         runtimeCaching: [

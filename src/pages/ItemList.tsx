@@ -72,7 +72,7 @@ export default function ItemList() {
         />
         <div className="filters">
           <select value={cat} onChange={(e) => set('cat', e.target.value)} aria-label="Category">
-            <option value="">All categories</option>
+            <option value="">Category</option>
             {categories?.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -81,7 +81,7 @@ export default function ItemList() {
             <option value="_none">Uncategorized</option>
           </select>
           <select value={loc} onChange={(e) => set('loc', e.target.value)} aria-label="Location">
-            <option value="">All locations</option>
+            <option value="">Location</option>
             {locations.map((l) => (
               <option key={l}>{l}</option>
             ))}
