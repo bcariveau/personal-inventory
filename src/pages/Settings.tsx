@@ -110,10 +110,10 @@ export default function Settings() {
       <section className="card">
         <h2>Backup &amp; export</h2>
         <div className="actions wrap">
-          <button className="primary" onClick={async () => download(`inventory-backup-${stamp}.json`, JSON.stringify(await exportBackup()), 'application/json')}>
+          <button className="primary" onClick={async () => download(`homevault-backup-${stamp}.json`, JSON.stringify(await exportBackup()), 'application/json')}>
             Export backup (JSON)
           </button>
-          <button onClick={async () => download(`inventory-${stamp}.csv`, await exportCSV(), 'text/csv')}>Export spreadsheet (CSV)</button>
+          <button onClick={async () => download(`homevault-${stamp}.csv`, await exportCSV(), 'text/csv')}>Export spreadsheet (CSV)</button>
         </div>
         <h3>Restore</h3>
         <div className="actions wrap">

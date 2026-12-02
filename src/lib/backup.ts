@@ -67,7 +67,7 @@ export async function exportBackup(includePhotos = true): Promise<Backup> {
 export async function importBackup(raw: unknown, mode: 'merge' | 'replace') {
   const b = raw as Partial<Backup>
   if (!b || b.format !== BACKUP_FORMAT || !Array.isArray(b.items) || !Array.isArray(b.categories)) {
-    throw new Error('Not a Personal Inventory backup file.')
+    throw new Error('Not a HomeVault backup file.')
   }
   if ((b.version ?? 0) > BACKUP_VERSION) {
     throw new Error('This backup was made by a newer version of the app.')

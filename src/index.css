@@ -4,8 +4,10 @@
   --text: #1b1f27;
   --muted: #667085;
   --border: #dde1e8;
-  --accent: #2d5bd7;
+  --accent: #1f3d6b;
   --accent-text: #ffffff;
+  --navy: #14294a;
+  --brass: #d4a93c;
   --danger: #c4372b;
   --radius: 12px;
   --tabbar-h: 60px;
@@ -21,8 +23,8 @@
     --text: #e8eaef;
     --muted: #98a1b2;
     --border: #2e333d;
-    --accent: #6d8ff0;
-    --accent-text: #0d1220;
+    --accent: #d4a93c;
+    --accent-text: #14294a;
     --danger: #ef6b5f;
   }
 }
@@ -41,11 +43,14 @@ h3 { font-size: 0.95rem; margin: 1rem 0 0.5rem; }
   position: sticky; top: 0; z-index: 10;
   display: flex; align-items: center; gap: 0.5rem;
   padding: calc(env(safe-area-inset-top) + 0.6rem) 1rem 0.6rem;
-  background: var(--surface); border-bottom: 1px solid var(--border);
+  background: var(--navy); color: #f4f1e8;
 }
-.brand { font-weight: 700; font-size: 1.1rem; }
+.brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; font-size: 1.15rem; letter-spacing: -0.2px; }
+.brand img { border-radius: 7px; }
+.brand .wordmark span { color: var(--brass); }
+.topbar .icon-btn { color: inherit; border-color: rgb(255 255 255 / 0.25); }
 .back { font-size: 1.6rem; line-height: 1; }
-.badge { margin-left: auto; font-size: 0.75rem; padding: 2px 8px; border-radius: 99px; background: var(--border); }
+.badge { margin-left: auto; font-size: 0.75rem; padding: 2px 8px; border-radius: 99px; background: var(--brass); color: var(--navy); font-weight: 600; }
 
 main { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 1rem); }
 .page { max-width: 720px; margin: 0 auto; padding: 1rem; }

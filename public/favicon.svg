@@ -1,7 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#2d5bd7"/>
-  <g fill="none" stroke="#fff" stroke-width="28" stroke-linejoin="round">
-    <path d="M256 104 400 176v160l-144 72-144-72V176z"/>
-    <path d="M112 176l144 72 144-72M256 248v160"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#14294a"/>
+<path d="M256 104 418 236V404a18 18 0 0 1-18 18H112a18 18 0 0 1-18-18V236z" fill="#1f3d6b" stroke="#d4a93c" stroke-width="22" stroke-linejoin="round"/>
+<circle cx="256" cy="316" r="90" fill="none" stroke="#f4f1e8" stroke-width="16"/>
+<g stroke="#f4f1e8" stroke-width="7" stroke-linecap="round"><line x1="316.0" y1="316.0" x2="330.0" y2="316.0"/><line x1="308.0" y1="346.0" x2="320.1" y2="353.0"/><line x1="286.0" y1="368.0" x2="293.0" y2="380.1"/><line x1="256.0" y1="376.0" x2="256.0" y2="390.0"/><line x1="226.0" y1="368.0" x2="219.0" y2="380.1"/><line x1="204.0" y1="346.0" x2="191.9" y2="353.0"/><line x1="196.0" y1="316.0" x2="182.0" y2="316.0"/><line x1="204.0" y1="286.0" x2="191.9" y2="279.0"/><line x1="226.0" y1="264.0" x2="219.0" y2="251.9"/><line x1="256.0" y1="256.0" x2="256.0" y2="242.0"/><line x1="286.0" y1="264.0" x2="293.0" y2="251.9"/><line x1="308.0" y1="286.0" x2="320.1" y2="279.0"/></g>
+<g stroke="#d4a93c" stroke-width="16" stroke-linecap="round"><line x1="256" y1="316" x2="256.0" y2="272.0"/><circle cx="256.0" cy="272.0" r="13" stroke="none" fill="#d4a93c"/><line x1="256" y1="316" x2="294.1" y2="338.0"/><circle cx="294.1" cy="338.0" r="13" stroke="none" fill="#d4a93c"/><line x1="256" y1="316" x2="217.9" y2="338.0"/><circle cx="217.9" cy="338.0" r="13" stroke="none" fill="#d4a93c"/></g>
+<circle cx="256" cy="316" r="22" fill="#d4a93c"/></svg>

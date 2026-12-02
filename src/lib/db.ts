@@ -54,6 +54,7 @@ export interface Photo {
   createdAt: number
 }
 
+// Database name predates the HomeVault name; keep it so existing data is preserved.
 export const db = new Dexie('personal-inventory') as Dexie & {
   items: EntityTable<Item, 'id'>
   categories: EntityTable<Category, 'id'>

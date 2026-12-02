@@ -1,8 +1,8 @@
-# Personal Inventory
+<p align="center"><img src="docs/logo.png" alt="HomeVault" width="560"></p>
 
-A mobile-friendly, offline-first web app (PWA) for cataloguing the things you own.
+# HomeVault
 
-> Working name. We'll pick a real one later.
+A secure, private, offline-first web app (PWA) for cataloguing everything you own. Your data stays on your device.
 
 ## Features
 
