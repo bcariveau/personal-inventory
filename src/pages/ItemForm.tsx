@@ -17,6 +17,7 @@ import { AttributeInput } from '../components/AttributeInput'
 import { BarcodeScanner, canScanBarcodes } from '../components/BarcodeScanner'
 import { PhotoImg } from '../components/Thumb'
 import { OcrPanel, type OcrTarget } from '../components/OcrPanel'
+import { CameraCapture, useCameraMode } from '../components/CameraCapture'
 
 interface Draft {
   name: string
@@ -85,6 +86,8 @@ export default function ItemForm() {
   const [scanTarget, setScanTarget] = useState<'upc' | 'serialNumber'>()
   const [saving, setSaving] = useState(false)
   const [ocrImage, setOcrImage] = useState<Blob>()
+  const [camera, setCamera] = useState<'photo' | 'label'>()
+  const cameraMode = useCameraMode()
 
   useEffect(() => {
     ;(async () => {
@@ -124,7 +127,7 @@ export default function ItemForm() {
     setDraft({ ...draft, ...moved, categoryId: newCatId })
   }
 
-  const addPhotos = async (files: FileList | null): Promise<Photo[]> => {
+  const addPhotos = async (files: Iterable<Blob> | ArrayLike<Blob> | null): Promise<Photo[]> => {
     if (!files) return []
     const added: Photo[] = []
     for (const f of Array.from(files)) {
@@ -355,29 +358,59 @@ export default function ItemForm() {
             ))}
           </div>
         )}
-        <div className="actions wrap">
-          <label className="button">
-            📷 Take photo
-            <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => addPhotos(e.target.files).then(() => (e.target.value = ''))} />
-          </label>
+        <div className="actions wrap photo-actions">
+          {cameraMode === 'native' && (
+            <>
+              <label className="button primary">
+                📷 Take photo
+                <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => addPhotos(e.target.files).then(() => (e.target.value = ''))} />
+              </label>
+              <label className="button">
+                🔎 Scan a label
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  hidden
+                  onChange={(e) =>
+                    addPhotos(e.target.files).then((added) => {
+                      e.target.value = ''
+                      if (added[0]) setOcrImage(added[0].blob)
+                    })
+                  }
+                />
+              </label>
+            </>
+          )}
+          {cameraMode === 'webcam' && (
+            <>
+              <button type="button" className="primary" onClick={() => setCamera('photo')}>
+                📷 Take photo
+              </button>
+              <button type="button" onClick={() => setCamera('label')}>
+                🔎 Scan a label
+              </button>
+            </>
+          )}
+          {cameraMode === 'none' && (
+            <label className="button">
+              🔎 Read a label
+              <input
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) =>
+                  addPhotos(e.target.files).then((added) => {
+                    e.target.value = ''
+                    if (added[0]) setOcrImage(added[0].blob)
+                  })
+                }
+              />
+            </label>
+          )}
           <label className="button">
             🖼 Choose photos
             <input type="file" accept="image/*" multiple hidden onChange={(e) => addPhotos(e.target.files).then(() => (e.target.value = ''))} />
-          </label>
-          <label className="button">
-            🔎 Scan a label
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              hidden
-              onChange={(e) =>
-                addPhotos(e.target.files).then((added) => {
-                  e.target.value = ''
-                  if (added[0]) setOcrImage(added[0].blob)
-                })
-              }
-            />
           </label>
         </div>
         <p className="muted small">Tap “Aa” on a photo, or scan a label, to read serial numbers, model numbers and other text from it.</p>
@@ -397,6 +430,18 @@ export default function ItemForm() {
         </button>
       </div>
 
+      {camera && (
+        <CameraCapture
+          title={camera === 'label' ? 'Scan a label' : 'Take photo'}
+          onClose={() => setCamera(undefined)}
+          onCapture={async (blob) => {
+            const mode = camera
+            setCamera(undefined)
+            const [added] = await addPhotos([blob])
+            if (mode === 'label' && added) setOcrImage(added.blob)
+          }}
+        />
+      )}
       {ocrImage && <OcrPanel image={ocrImage} targets={ocrTargets} onApply={applyOcr} onClose={() => setOcrImage(undefined)} />}
       {scanTarget && <BarcodeScanner onResult={onScan} onClose={() => setScanTarget(undefined)} />}
     </form>
