@@ -1,5 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useSyncStatus } from '../components/syncHooks'
 import { db } from '../lib/db'
 import { download, exportBackup, exportCSV, importBackup } from '../lib/backup'
 import { getCurrency, setCurrency } from '../lib/format'
@@ -20,6 +22,7 @@ export default function Settings() {
   const [estimate, setEstimate] = useState<StorageEstimate>()
   const [status, setStatus] = useState<string>()
   const [ocrState, setOcrState] = useState<string>()
+  const sync = useSyncStatus()
   const counts = useLiveQuery(
     async () => ({ items: await db.items.count(), categories: await db.categories.count(), photos: await db.photos.count() }),
     [],
@@ -47,6 +50,18 @@ export default function Settings() {
     <div className="page form">
       <h1>Settings</h1>
 
+      <Link to="/sync" className="card card-link">
+        <div>
+          <h2>Sync &amp; sharing</h2>
+          <p className="muted small">
+            {sync.link
+              ? `Connected as ${sync.link.email}${sync.pending ? ` · ${sync.pending} waiting to sync` : ''}`
+              : 'Share your inventory between devices and people, end-to-end encrypted.'}
+          </p>
+        </div>
+        <span aria-hidden>›</span>
+      </Link>
+
       <section className="card">
         <h2>Display</h2>
         <div className="field">
@@ -69,7 +84,9 @@ export default function Settings() {
       <section className="card">
         <h2>Storage</h2>
         <p className="muted">
-          Your inventory lives only in this browser on this device. Export a backup regularly, and before clearing browser data.
+          {sync.link
+            ? 'Your inventory is stored on this device and, encrypted, in your shared vault. A backup file is still a good idea.'
+            : 'Your inventory lives only in this browser on this device. Export a backup regularly, and before clearing browser data.'}
         </p>
         {counts && (
           <p>

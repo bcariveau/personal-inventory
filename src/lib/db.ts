@@ -55,39 +55,157 @@ export interface Photo {
 }
 
 // Database name predates the HomeVault name; keep it so existing data is preserved.
-export const db = new Dexie('personal-inventory') as Dexie & {
+export type RecordKind = 'item' | 'category' | 'photo'
+
+/** A local change waiting to be uploaded to the shared vault. */
+export interface OutboxEntry {
+  key: string // `${kind}:${id}`
+  kind: RecordKind
+  id: string
+  deleted: boolean
+  /** Version time of the change (item/category updatedAt, photo createdAt, or deletion time). */
+  updatedAt: number
+}
+
+export interface MetaEntry {
+  key: string
+  value: unknown
+}
+
+export type HomeVaultDB = Dexie & {
   items: EntityTable<Item, 'id'>
   categories: EntityTable<Category, 'id'>
   photos: EntityTable<Photo, 'id'>
+  outbox: EntityTable<OutboxEntry, 'key'>
+  meta: EntityTable<MetaEntry, 'key'>
 }
 
-db.version(1).stores({
-  items: 'id, name, categoryId, location, upc, serialNumber, updatedAt',
-  categories: 'id, name',
-  photos: 'id, itemId, createdAt',
-})
+// Database name predates the HomeVault name; keep it so existing data is preserved.
+export function openDatabase(name = 'personal-inventory'): HomeVaultDB {
+  const d = new Dexie(name) as HomeVaultDB
+  d.version(1).stores({
+    items: 'id, name, categoryId, location, upc, serialNumber, updatedAt',
+    categories: 'id, name',
+    photos: 'id, itemId, createdAt',
+  })
+  d.version(2).stores({ outbox: 'key, updatedAt', meta: 'key' })
+  return d
+}
+
+export const db = openDatabase()
 
 export const newId = () => crypto.randomUUID()
 
-export async function deleteItem(id: string) {
-  await db.transaction('rw', db.items, db.photos, async () => {
-    await db.photos.where('itemId').equals(id).delete()
-    await db.items.delete(id)
+/**
+ * Version time for a change: now, but always later than the version being replaced, so an
+ * edit or delete still wins if another device's clock ran ahead.
+ */
+export const nextVersion = (previous?: number) => Math.max(Date.now(), (previous ?? 0) + 1)
+
+// ---------- change tracking for sync ----------
+// All app writes go through the functions below so that, when a shared vault is connected,
+// each change is recorded in the outbox inside the same transaction as the change itself.
+
+let trackChanges = false
+export const isTrackingChanges = () => trackChanges
+/** Turned on by the sync engine while this device is connected to a vault. */
+export function setChangeTracking(on: boolean) {
+  trackChanges = on
+}
+
+/** Fires after any local write, so sync can push soon. */
+export const localChanges = new EventTarget()
+const changed = () => localChanges.dispatchEvent(new Event('change'))
+
+async function track(database: HomeVaultDB, entries: Omit<OutboxEntry, 'key'>[]) {
+  if (!trackChanges || entries.length === 0) return
+  await database.outbox.bulkPut(entries.map((e) => ({ ...e, key: `${e.kind}:${e.id}` })))
+}
+
+/** Saves an item plus photo additions/removals in one transaction. */
+export async function saveItem(item: Item, photos: { put?: Photo[]; remove?: string[] } = {}, database = db) {
+  const now = Date.now()
+  await database.transaction('rw', [database.items, database.photos, database.outbox], async () => {
+    await database.items.put(item)
+    if (photos.remove?.length) await database.photos.bulkDelete(photos.remove)
+    const existing = new Set((await database.photos.bulkGet((photos.put ?? []).map((p) => p.id))).map((p) => p?.id))
+    const added = (photos.put ?? []).filter((p) => !existing.has(p.id))
+    if (photos.put?.length) await database.photos.bulkPut(photos.put)
+    await track(database, [
+      { kind: 'item', id: item.id, deleted: false, updatedAt: item.updatedAt },
+      ...added.map((p) => ({ kind: 'photo' as const, id: p.id, deleted: false, updatedAt: p.createdAt })),
+      ...(photos.remove ?? []).map((id) => ({ kind: 'photo' as const, id, deleted: true, updatedAt: now })),
+    ])
   })
+  changed()
+}
+
+export async function deleteItem(id: string, database = db) {
+  await database.transaction('rw', [database.items, database.photos, database.outbox], async () => {
+    const now = nextVersion((await database.items.get(id))?.updatedAt)
+    const photoIds = (await database.photos.where('itemId').equals(id).primaryKeys()) as string[]
+    await database.photos.bulkDelete(photoIds)
+    await database.items.delete(id)
+    await track(database, [
+      { kind: 'item', id, deleted: true, updatedAt: now },
+      ...photoIds.map((pid) => ({ kind: 'photo' as const, id: pid, deleted: true, updatedAt: now })),
+    ])
+  })
+  changed()
+}
+
+export async function saveCategory(cat: Category, database = db) {
+  await database.transaction('rw', [database.categories, database.outbox], async () => {
+    await database.categories.put(cat)
+    await track(database, [{ kind: 'category', id: cat.id, deleted: false, updatedAt: cat.updatedAt }])
+  })
+  changed()
 }
 
 /** Deletes a category. Items keep their data: category values move to custom attributes. */
-export async function deleteCategory(id: string) {
-  await db.transaction('rw', db.items, db.categories, async () => {
-    const cat = await db.categories.get(id)
+export async function deleteCategory(id: string, database = db) {
+  await database.transaction('rw', [database.items, database.categories, database.outbox], async () => {
+    const cat = await database.categories.get(id)
     if (!cat) return
-    const items = await db.items.where('categoryId').equals(id).toArray()
+    const items = await database.items.where('categoryId').equals(id).toArray()
+    const now = nextVersion(Math.max(cat.updatedAt, ...items.map((i) => i.updatedAt)))
     for (const item of items) {
       const moved = remapAttributes(item, cat, undefined)
-      await db.items.put({ ...item, ...moved, categoryId: undefined, updatedAt: Date.now() })
+      await database.items.put({ ...item, ...moved, categoryId: undefined, updatedAt: now })
     }
-    await db.categories.delete(id)
+    await database.categories.delete(id)
+    await track(database, [
+      { kind: 'category', id, deleted: true, updatedAt: now },
+      ...items.map((i) => ({ kind: 'item' as const, id: i.id, deleted: false, updatedAt: now })),
+    ])
   })
+  changed()
+}
+
+/** Queues every local record for upload (used when a device first joins or creates a vault). */
+export async function trackEverything(database = db) {
+  await database.transaction('rw', [database.items, database.categories, database.photos, database.outbox], async () => {
+    const [items, cats, photos] = await Promise.all([
+      database.items.toArray(),
+      database.categories.toArray(),
+      database.photos.toArray(),
+    ])
+    const wasOn = trackChanges
+    trackChanges = true
+    await track(database, [
+      ...cats.map((c) => ({ kind: 'category' as const, id: c.id, deleted: false, updatedAt: c.updatedAt })),
+      ...items.map((i) => ({ kind: 'item' as const, id: i.id, deleted: false, updatedAt: i.updatedAt })),
+      ...photos.map((p) => ({ kind: 'photo' as const, id: p.id, deleted: false, updatedAt: p.createdAt })),
+    ])
+    trackChanges = wasOn
+  })
+  changed()
+}
+
+/** Records changes made by bulk operations such as backup import. */
+export async function trackChangesFor(entries: Omit<OutboxEntry, 'key'>[], database = db) {
+  await database.transaction('rw', database.outbox, () => track(database, entries))
+  changed()
 }
 
 export function formatAttrValue(def: AttributeDef | undefined, v: AttrValue | undefined): string {

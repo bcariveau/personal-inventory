@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { db, deleteCategory, newId, type AttributeDef, type AttrType, type Category } from '../lib/db'
+import { db, deleteCategory, newId, nextVersion, saveCategory, type AttributeDef, type AttrType, type Category } from '../lib/db'
 
 const TYPES: { value: AttrType; label: string }[] = [
   { value: 'text', label: 'Text' },
@@ -61,9 +61,9 @@ export default function CategoryForm() {
             : {}),
         })),
       createdAt: original?.createdAt ?? now,
-      updatedAt: now,
+      updatedAt: nextVersion(original?.updatedAt),
     }
-    await db.categories.put(cat)
+    await saveCategory(cat)
     nav('/categories', { replace: true })
   }
 

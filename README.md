@@ -2,24 +2,25 @@
 
 # HomeVault
 
-A secure, private, offline-first web app (PWA) for cataloguing everything you own. Your data stays on your device.
+A secure, private, offline-first web app (PWA) for cataloguing everything you own. Your data stays on your device, and you can optionally sync and share it with **end-to-end encryption**.
 
 ## Features
 
 - **Items** with name, category, location, condition, quantity, price, purchase date, serial number, UPC, notes and photos.
 - **User-defined categories** with their own attributes (text, number, date, yes/no, choice list, link). For example, "Electronics" can have *Model* and *Warranty until*.
 - **Custom attributes** on any item, for one-off fields.
-- **Photos**: take them with the camera or pick them from the gallery. They are downscaled and stored on the device.
+- **Photos**: on phones, **Take photo** opens the phone's camera app; on computers with a webcam it opens an in-app camera. You can also pick existing images. Photos are downscaled and stored on the device.
 - **Text recognition (OCR)**: tap **Aa** on a photo, or **Scan a label**, to read the text in it. Likely serial numbers, model numbers, UPCs and prices are offered as one-tap suggestions, and you can send any recognized line to a field. This runs on the device with [Tesseract.js](https://github.com/naptha/tesseract.js), so photos never leave the phone.
 - **Barcode scanning** into the UPC and serial number fields, on browsers that support the `BarcodeDetector` API (Chrome on Android, for example).
 - **Search, filter and sort** by category, location, price and recency, with a running total value.
 - **Works offline**: a service worker caches the app, and all data lives in IndexedDB on the device.
 - **Backup and restore** as JSON (photos included), with merge or replace. **CSV export** for spreadsheets.
+- **Sync & sharing (optional)**: share one inventory across your devices and with people you invite. Everything is encrypted on the device before upload, each person unlocks it with their own passphrase, and it keeps working offline. See **[docs/SHARING.md](docs/SHARING.md)** for how it works and the 10-minute setup.
 - Light and dark themes, and installable to the home screen on iOS and Android.
 
 ## Data & privacy
 
-Everything is stored locally in your browser (IndexedDB). There is no server and no account. Because of that:
+By default, everything is stored locally in your browser (IndexedDB), with no server and no account. If you turn on [sync & sharing](docs/SHARING.md), an encrypted copy is also kept in your own Supabase project. Either way:
 
 - **Export a backup regularly** (Settings → Export backup), especially before clearing browser data or switching phones.
 - In Settings, tap *Ask browser to keep data permanently* so the browser won't evict it under storage pressure.
@@ -30,7 +31,8 @@ Everything is stored locally in your browser (IndexedDB). There is no server and
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # unit tests (Vitest + fake-indexeddb)
+npm test           # unit tests (Vitest + fake-indexeddb), incl. encryption & two-device sync
+PGHOST=localhost PGUSER=postgres supabase/tests/run.sh   # server security (RLS) tests against a local Postgres
 npm run build      # production build in dist/
 npm run preview    # serve the production build (service worker active)
 ```
@@ -39,7 +41,7 @@ npm run preview    # serve the production build (service worker active)
 
 ### Stack
 
-React 19 + TypeScript + Vite, [Dexie](https://dexie.org) (IndexedDB), React Router (hash routing, so it works on any static host), `vite-plugin-pwa` (Workbox) and Tesseract.js.
+React 19 + TypeScript + Vite, [Dexie](https://dexie.org) (IndexedDB), React Router (hash routing, so it works on any static host), `vite-plugin-pwa` (Workbox) and Tesseract.js. Sync uses Supabase (auth, Postgres, storage) with all encryption done on the device via the Web Crypto API.
 
 ### Layout
 
@@ -49,6 +51,11 @@ src/
   lib/backup.ts      JSON backup/restore, CSV export
   lib/ocr.ts         Tesseract worker + label-text heuristics
   lib/photos.ts      client-side image downscaling
+  lib/crypto.ts      end-to-end encryption (vault key, passphrase wrapping, recovery key)
+  lib/sync/          sync engine, vault operations, Supabase client
+supabase/
+  schema.sql         tables, row-level security and functions (run once in Supabase)
+  tests/             security tests for the schema
   pages/             Items list/detail/form, Categories, Settings
   components/        attribute inputs, OCR panel, barcode scanner, etc.
 ```

@@ -6,6 +6,8 @@ import {
   db,
   newId,
   remapAttributes,
+  saveItem,
+  nextVersion,
   type AttrValue,
   type Condition,
   type CustomAttribute,
@@ -209,13 +211,9 @@ export default function ItemForm() {
         .map((c) => ({ name: c.name.trim(), value: c.value.trim() }))
         .filter((c) => c.name),
       createdAt: original?.createdAt ?? now,
-      updatedAt: now,
+      updatedAt: nextVersion(original?.updatedAt),
     }
-    await db.transaction('rw', db.items, db.photos, async () => {
-      await db.items.put(item)
-      if (removedPhotos.length) await db.photos.bulkDelete(removedPhotos)
-      await db.photos.bulkPut(photos.map((p) => ({ ...p, itemId: item.id })))
-    })
+    await saveItem(item, { put: photos.map((p) => ({ ...p, itemId: item.id })), remove: removedPhotos })
     nav(`/items/${item.id}`, { replace: true })
   }
 

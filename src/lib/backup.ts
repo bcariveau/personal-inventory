@@ -1,4 +1,4 @@
-import { db, type Category, type Item } from './db'
+import { db, isTrackingChanges, trackChangesFor, type Category, type Item, type OutboxEntry } from './db'
 
 export const BACKUP_FORMAT = 'personal-inventory-backup'
 export const BACKUP_VERSION = 1
@@ -72,18 +72,45 @@ export async function importBackup(raw: unknown, mode: 'merge' | 'replace') {
   if ((b.version ?? 0) > BACKUP_VERSION) {
     throw new Error('This backup was made by a newer version of the app.')
   }
-  const photos = (b.photos ?? []).map((p) => ({
+  let photos = (b.photos ?? []).map((p) => ({
     id: p.id,
     itemId: p.itemId,
     blob: base64ToBlob(p.data, p.type),
     createdAt: p.createdAt,
   }))
-  await db.transaction('rw', db.items, db.categories, db.photos, async () => {
+  let { categories, items } = b as Backup
+  const syncing = isTrackingChanges()
+  if (mode === 'replace' && syncing) {
+    // A restore should win over the shared vault's current versions, so stamp it as the newest change.
+    const now = Date.now()
+    categories = categories.map((c) => ({ ...c, updatedAt: now }))
+    items = items.map((i) => ({ ...i, updatedAt: now }))
+    photos = [...photos].sort((x, y) => x.createdAt - y.createdAt).map((p, i) => ({ ...p, createdAt: now + i }))
+  }
+  const asEntries = (deleted: boolean, now = Date.now()): Omit<OutboxEntry, 'key'>[] => [
+    ...categories.map((c) => ({ kind: 'category' as const, id: c.id, deleted, updatedAt: deleted ? now : c.updatedAt })),
+    ...items.map((i) => ({ kind: 'item' as const, id: i.id, deleted, updatedAt: deleted ? now : i.updatedAt })),
+    ...photos.map((p) => ({ kind: 'photo' as const, id: p.id, deleted, updatedAt: deleted ? now : p.createdAt })),
+  ]
+  await db.transaction('rw', [db.items, db.categories, db.photos, db.outbox], async () => {
     if (mode === 'replace') {
+      if (syncing) {
+        // Everything not in the backup is deleted from the vault too.
+        const keep = new Set([...categories, ...items, ...photos].map((r) => r.id))
+        const now = Date.now()
+        const gone: Omit<OutboxEntry, 'key'>[] = []
+        for (const [kind, table] of [['category', db.categories], ['item', db.items], ['photo', db.photos]] as const) {
+          for (const id of (await table.toCollection().primaryKeys()) as string[]) {
+            if (!keep.has(id)) gone.push({ kind, id, deleted: true, updatedAt: now })
+          }
+        }
+        await trackChangesFor(gone)
+      }
       await Promise.all([db.items.clear(), db.categories.clear(), db.photos.clear()])
-      await db.categories.bulkPut(b.categories!)
-      await db.items.bulkPut(b.items!)
+      await db.categories.bulkPut(categories)
+      await db.items.bulkPut(items)
       await db.photos.bulkPut(photos)
+      await trackChangesFor(asEntries(false))
       return
     }
     const newer = async <T extends { id: string; updatedAt: number }>(
@@ -93,9 +120,17 @@ export async function importBackup(raw: unknown, mode: 'merge' | 'replace') {
       const existing = await table.bulkGet(rows.map((r) => r.id))
       return rows.filter((r, i) => !existing[i] || existing[i]!.updatedAt <= r.updatedAt)
     }
-    await db.categories.bulkPut(await newer(db.categories, b.categories!))
-    await db.items.bulkPut(await newer(db.items, b.items!))
-    await db.photos.bulkPut(photos)
+    const newCats = await newer(db.categories, categories)
+    const newItems = await newer(db.items, items)
+    const existingPhotos = new Set((await db.photos.bulkGet(photos.map((p) => p.id))).map((p) => p?.id))
+    const newPhotos = photos.filter((p) => !existingPhotos.has(p.id))
+    await db.categories.bulkPut(newCats)
+    await db.items.bulkPut(newItems)
+    await db.photos.bulkPut(newPhotos)
+    categories = newCats
+    items = newItems
+    photos = newPhotos
+    await trackChangesFor(asEntries(false))
   })
   return { items: b.items.length, categories: b.categories.length, photos: photos.length }
 }
