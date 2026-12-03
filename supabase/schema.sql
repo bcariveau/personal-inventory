@@ -66,6 +66,18 @@ language sql stable security definer set search_path = public as $$
   select exists (select 1 from vault_members where vault_id = v and user_id = auth.uid() and role = 'owner');
 $$;
 
+-- ---------- table privileges ----------
+-- Newer Supabase projects don't grant API roles access to new tables automatically, so grant
+-- exactly what the app needs. Row-level security below then limits which rows each user sees.
+
+revoke all on public.vaults, public.vault_members, public.vault_invites, public.records from anon, authenticated;
+grant usage on schema public to authenticated;
+grant select, delete on public.vaults to authenticated;
+grant select, delete on public.vault_members to authenticated;
+grant update (wrapped_key, kdf) on public.vault_members to authenticated;
+grant select, insert, delete on public.vault_invites to authenticated;
+grant select on public.records to authenticated;
+
 -- ---------- row-level security ----------
 
 alter table public.vaults enable row level security;
@@ -87,9 +99,8 @@ drop policy if exists "owner removes members, members leave" on public.vault_mem
 create policy "owner removes members, members leave" on public.vault_members for delete to authenticated using (
   (public.is_vault_owner(vault_id) and user_id <> auth.uid()) or (user_id = auth.uid() and role <> 'owner')
 );
--- Members may only change their own wrapped key and KDF parameters (e.g. a new passphrase), never their role.
-revoke update on public.vault_members from authenticated, anon;
-grant update (wrapped_key, kdf) on public.vault_members to authenticated;
+-- Members may only change their own wrapped key and KDF parameters (e.g. a new passphrase), never their
+-- role: only those two columns are granted for update above.
 
 drop policy if exists "owner manages invites" on public.vault_invites;
 create policy "owner manages invites" on public.vault_invites for all to authenticated

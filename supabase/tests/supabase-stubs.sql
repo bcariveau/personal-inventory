@@ -20,6 +20,4 @@ create or replace function storage.foldername(name text) returns text[] language
 grant usage on schema public, auth, storage to anon, authenticated;
 grant execute on all functions in schema auth to anon, authenticated;
 grant all on storage.objects to authenticated;
-alter default privileges in schema public grant all on tables to anon, authenticated;
-alter default privileges in schema public grant all on sequences to anon, authenticated;
-alter default privileges in schema public grant execute on functions to anon, authenticated;
+-- No default privileges on public: like newer Supabase projects, schema.sql must grant what it needs.
