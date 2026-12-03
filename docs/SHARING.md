@@ -35,15 +35,28 @@ Each encrypted record is also tied to its own vault and ID, so the server can't 
 2. Paste the whole of [`supabase/schema.sql`](../supabase/schema.sql) and click **Run**. It should end with "Success. No rows returned".
 
 ### 3. Turn on sign-in codes
-HomeVault signs people in with a 6-digit code (not a magic link, which doesn't work well with home-screen apps).
-1. Go to **Authentication → Sign In / Providers** and make sure **Email** is enabled.
-2. Go to **Authentication → Emails → Templates**. In **both** the **Magic Link** and **Confirm signup** templates, replace the body with something like:
-   ```html
-   <h2>Your HomeVault sign-in code</h2>
-   <p>Enter this code in HomeVault: <strong>{{ .Token }}</strong></p>
-   <p>If you didn't try to sign in, you can ignore this email.</p>
-   ```
-3. Supabase's built-in email sender is limited to a few emails per hour. That's fine for a household. For more, add your own SMTP server under **Authentication → Emails → SMTP settings**.
+HomeVault signs people in with a 6-digit code (not a magic link, which doesn't work well with home-screen apps). Supabase's built-in email sender can't use customized templates, so first connect your own email account. Gmail works and is free.
+
+**a. Create a Gmail app password**
+1. Your Google account needs 2-Step Verification turned on (Google Account → Security).
+2. Go to Google Account → Security → **App passwords**, create one (e.g. named "Supabase"), and copy the 16-character password.
+
+**b. Connect it to Supabase**
+1. In Supabase, open **Authentication** and find the **SMTP settings** (direct link: `https://supabase.com/dashboard/project/_/auth/smtp`). Turn on custom SMTP and enter:
+   - Host: `smtp.gmail.com` · Port: `465`
+   - Username: your Gmail address · Password: the app password
+   - Sender email: your Gmail address · Sender name: `HomeVault`
+2. Make sure **Email** is enabled under **Authentication → Sign In / Providers** (`.../auth/providers`).
+
+**c. Put the code in the emails**
+Open the email templates (`https://supabase.com/dashboard/project/_/auth/templates`). In **both** **Magic Link** and **Confirm signup**, set the subject to `Your HomeVault code` and the body to:
+```html
+<h2>Your HomeVault sign-in code</h2>
+<p>Enter this code in HomeVault: <strong>{{ .Token }}</strong></p>
+<p>If you didn't try to sign in, you can ignore this email.</p>
+```
+
+Gmail allows about 500 emails a day, which is plenty for a household. The dashboard menus move around, so if a menu name differs, the `/_/` links above go straight to each page (the `_` means "your project").
 
 ### 4. Connect the app
 1. In Supabase, open **Project Settings → API Keys** (or **Data API**) and copy:
