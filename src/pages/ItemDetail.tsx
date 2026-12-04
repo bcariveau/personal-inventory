@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { db, deleteItem, formatAttrValue } from '../lib/db'
+import { db, deleteItem, formatAttrValue, type AttrValue, type AttributeDef } from '../lib/db'
+import { isSplit, itemTotalValue, perUnitColumns, unitLabel } from '../lib/units'
 import { formatDate, formatPrice } from '../lib/format'
 import { PhotoImg } from '../components/Thumb'
 
@@ -23,12 +24,18 @@ export default function ItemDetail() {
       </div>
     )
 
+  const split = isSplit(item)
+  const columns = perUnitColumns(item, category)
+  const total = itemTotalValue(item)
+  const showCell = (key: string, def: AttributeDef | undefined, v: AttrValue | undefined) =>
+    key === 'price' ? formatPrice(v as number | undefined) : key === 'purchaseDate' ? formatDate(v as string | undefined) : formatAttrValue(def, v)
   const fields: [string, string | undefined][] = [
     ['Category', category?.name],
     ['Location', item.location],
     ['Condition', item.condition],
     ['Quantity', item.quantity !== 1 ? String(item.quantity) : undefined],
     ['Price', formatPrice(item.price)],
+    ['Total value', item.quantity > 1 && total !== undefined ? formatPrice(total) : undefined],
     ['Purchase date', formatDate(item.purchaseDate)],
     ['Serial number', item.serialNumber],
     ['UPC', item.upc],
@@ -64,6 +71,35 @@ export default function ItemDetail() {
             </div>
           ))}
       </dl>
+      {split && (
+        <section>
+          <h2>Units</h2>
+          <div className="units-scroll">
+            <table className="units-table">
+              <thead>
+                <tr>
+                  <th>Unit</th>
+                  {columns.map((c) => (
+                    <th key={c.key}>{c.label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {item.units!.map((u, i) => (
+                  <tr key={u.id}>
+                    <td>{unitLabel(u, i)}</td>
+                    {columns.map((c) => (
+                      <td key={c.key} className={c.key === 'notes' ? 'notes' : undefined}>
+                        {showCell(c.key, c.def, u.values[c.key]) || <span className="muted">—</span>}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
       {item.notes && (
         <section>
           <h2>Notes</h2>

@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import { fromModel, isSplit, remapCategory, toModel } from './units'
 
 export type AttrType = 'text' | 'number' | 'date' | 'boolean' | 'select' | 'url'
 export type AttrValue = string | number | boolean
@@ -27,6 +28,15 @@ export interface CustomAttribute {
   value: string
 }
 
+/** One physical unit of an item tracked per unit. Holds values for the item's per-unit details. */
+export interface Unit {
+  id: string
+  /** Optional short name, e.g. "Kitchen" or "Dad's". */
+  label?: string
+  /** Keyed like Item.perUnit: core field name, `a:<attributeId>` or `c:<custom name>`. */
+  values: Record<string, AttrValue>
+}
+
 export interface Item {
   id: string
   name: string
@@ -43,6 +53,9 @@ export interface Item {
   attributes: Record<string, AttrValue>
   /** Free-form per-item attributes. */
   customAttributes: CustomAttribute[]
+  /** Details tracked separately for each unit (see lib/units.ts). When set, quantity = units.length. */
+  perUnit?: string[]
+  units?: Unit[]
   createdAt: number
   updatedAt: number
 }
@@ -170,7 +183,7 @@ export async function deleteCategory(id: string, database = db) {
     const items = await database.items.where('categoryId').equals(id).toArray()
     const now = nextVersion(Math.max(cat.updatedAt, ...items.map((i) => i.updatedAt)))
     for (const item of items) {
-      const moved = remapAttributes(item, cat, undefined)
+      const moved = isSplit(item) ? fromModel(remapCategory(toModel(item), cat, undefined), undefined) : remapAttributes(item, cat, undefined)
       await database.items.put({ ...item, ...moved, categoryId: undefined, updatedAt: now })
     }
     await database.categories.delete(id)

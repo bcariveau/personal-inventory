@@ -1,4 +1,5 @@
-import { db, isTrackingChanges, trackChangesFor, type Category, type Item, type OutboxEntry } from './db'
+import { db, isTrackingChanges, trackChangesFor, type AttrValue, type Category, type Item, type OutboxEntry, type Unit } from './db'
+import { isSplit, sharedValue, unitLabel, unitValue } from './units'
 
 export const BACKUP_FORMAT = 'personal-inventory-backup'
 export const BACKUP_VERSION = 1
@@ -145,26 +146,27 @@ export async function exportCSV(): Promise<string> {
   const [items, categories] = await Promise.all([db.items.toArray(), db.categories.toArray()])
   const cats = new Map(categories.map((c) => [c.id, c]))
   const extra = new Set<string>()
-  const rows = items.map((it) => {
+  const str = (v: AttrValue | undefined) => (v === undefined ? undefined : typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v))
+  // One row per unit for items tracked per unit; one row per item otherwise.
+  const rows = items.flatMap((it) => {
     const cat = it.categoryId ? cats.get(it.categoryId) : undefined
-    const ext: Record<string, string> = {}
-    for (const def of cat?.attributes ?? []) {
-      const v = it.attributes[def.id]
-      if (v !== undefined && v !== '') ext[def.name] = String(v)
-    }
-    for (const c of it.customAttributes) ext[c.name] = c.value
-    Object.keys(ext).forEach((k) => extra.add(k))
-    return { it, cat, ext }
+    const units: (Unit | undefined)[] = isSplit(it) ? it.units! : [undefined]
+    return units.map((unit, i) => {
+      const get = (key: string) => str(unit ? unitValue(it, unit, key) : sharedValue(it, key))
+      const ext: Record<string, string | undefined> = {}
+      for (const def of cat?.attributes ?? []) ext[def.name] = get(`a:${def.id}`)
+      for (const c of it.customAttributes) ext[c.name] = get(`c:${c.name.trim()}`)
+      Object.entries(ext).forEach(([k, v]) => v && extra.add(k))
+      const core = ['serialNumber', 'upc', 'price', 'purchaseDate', 'location', 'condition'].map(get)
+      return [it.name, unit ? unitLabel(unit, i) : undefined, cat?.name, ...core, unit ? 1 : it.quantity, get('notes'), ext] as const
+    })
   })
-  const base = ['Name', 'Category', 'Serial number', 'UPC', 'Price', 'Purchase date', 'Location', 'Condition', 'Quantity', 'Notes']
+  const base = ['Name', 'Unit', 'Category', 'Serial number', 'UPC', 'Price', 'Purchase date', 'Location', 'Condition', 'Quantity', 'Notes']
   const extraCols = [...extra].sort()
   const lines = [[...base, ...extraCols].map(csvCell).join(',')]
-  for (const { it, cat, ext } of rows) {
-    lines.push(
-      [it.name, cat?.name, it.serialNumber, it.upc, it.price, it.purchaseDate, it.location, it.condition, it.quantity, it.notes, ...extraCols.map((c) => ext[c])]
-        .map(csvCell)
-        .join(','),
-    )
+  for (const row of rows) {
+    const ext = row[row.length - 1] as Record<string, string | undefined>
+    lines.push([...row.slice(0, -1), ...extraCols.map((c) => ext[c])].map((v) => csvCell(v)).join(','))
   }
   return lines.join('\r\n')
 }

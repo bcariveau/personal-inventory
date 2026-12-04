@@ -238,3 +238,28 @@ button.link { border: none; background: none; min-height: 0; padding: 0; color: 
 .invite { display: grid; gap: 0.5rem; }
 .invite input { font-family: ui-monospace, monospace; font-size: 13px; }
 .success { color: #2e9b5f; font-weight: 600; }
+
+/* ---------- per-unit tracking ---------- */
+.field .label { font-size: 0.85rem; color: var(--muted); }
+.per-unit-note { text-align: left; color: var(--muted); border-style: dashed; background: transparent; font-style: italic; }
+input.invalid { border-color: var(--danger); }
+.tag { font-size: 0.7rem; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.tag.new { background: var(--brass); color: var(--navy); border-color: var(--brass); font-weight: 700; }
+.split-picker { display: grid; grid-template-columns: 1fr; column-gap: 0.75rem; }
+@media (min-width: 560px) { .split-picker { grid-template-columns: 1fr 1fr; } }
+.split-picker .check { margin-bottom: 0.25rem; }
+.link-btn { background: none; border: none; color: var(--accent); padding: 0.25rem 0; min-height: 36px; text-decoration: underline; }
+.unit-count { display: flex; align-items: center; justify-content: space-between; margin: 0.75rem 0 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
+.stepper { display: flex; gap: 0.4rem; }
+.stepper button { min-width: 48px; font-size: 1.2rem; font-weight: 700; }
+.unit-list { list-style: none; margin: 0 0 0.5rem; padding: 0; display: grid; gap: 0.6rem; }
+.unit-card { border: 1px solid var(--border); border-radius: 10px; padding: 0.6rem 0.7rem 0.1rem; background: var(--bg); }
+.unit-card.new { border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass) inset; }
+.unit-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; }
+.unit-num { font-variant-numeric: tabular-nums; min-width: 2.2ch; }
+.unit-label { flex: 1; min-width: 0; }
+.unit-actions { margin-top: 0; margin-bottom: 0.6rem; }
+.units-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.units-table th, .units-table td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+.units-table th { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+.units-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }

@@ -4,10 +4,10 @@ interface Props {
   def: AttributeDef
   value: AttrValue | undefined
   onChange: (v: AttrValue | undefined) => void
+  id?: string
 }
 
-export function AttributeInput({ def, value, onChange }: Props) {
-  const id = `attr-${def.id}`
+export function AttributeInput({ def, value, onChange, id = `attr-${def.id}` }: Props) {
   if (def.type === 'boolean') {
     return (
       <label className="check">

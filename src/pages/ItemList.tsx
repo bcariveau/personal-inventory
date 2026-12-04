@@ -3,12 +3,31 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { db, type Item } from '../lib/db'
 import { formatPrice } from '../lib/format'
+import { isSplit, itemLocations, itemTotalValue, unitSearchText } from '../lib/units'
 import { Thumb } from '../components/Thumb'
 
 type Sort = 'updated' | 'name' | 'price' | 'location'
 
+/** Unit prices: one for most items, several when price is tracked per unit. */
+function prices(item: Item): number[] {
+  if (isSplit(item) && item.perUnit!.includes('price')) return item.units!.map((u) => u.values.price).filter((p): p is number => typeof p === 'number')
+  return item.price === undefined ? [] : [item.price]
+}
+
+function priceText(item: Item) {
+  const p = prices(item)
+  if (!p.length) return undefined
+  const [lo, hi] = [Math.min(...p), Math.max(...p)]
+  return lo === hi ? formatPrice(lo) : `${formatPrice(lo)}–${formatPrice(hi)}`
+}
+
+function locationText(item: Item) {
+  const l = itemLocations(item)
+  return l.length > 2 ? `${l[0]} +${l.length - 1} more` : l.join(', ')
+}
+
 function matches(item: Item, q: string, attrText: string) {
-  const hay = [item.name, item.serialNumber, item.upc, item.location, item.notes, item.condition, attrText]
+  const hay = [item.name, item.serialNumber, item.upc, item.location, item.notes, item.condition, attrText, unitSearchText(item)]
     .filter(Boolean)
     .join(' ')
     .toLowerCase()
@@ -32,7 +51,7 @@ export default function ItemList() {
   }
 
   const locations = useMemo(
-    () => [...new Set((items ?? []).map((i) => i.location).filter((l): l is string => !!l))].sort(),
+    () => [...new Set((items ?? []).flatMap(itemLocations))].sort(),
     [items],
   )
 
@@ -41,7 +60,7 @@ export default function ItemList() {
     const needle = q.trim().toLowerCase()
     const out = items.filter((it) => {
       if (cat === '_none' ? it.categoryId : cat && it.categoryId !== cat) return false
-      if (loc && it.location !== loc) return false
+      if (loc && !itemLocations(it).includes(loc)) return false
       if (!needle) return true
       const attrText = [...Object.values(it.attributes), ...it.customAttributes.flatMap((c) => [c.name, c.value])].join(' ')
       return matches(it, needle, attrText)
@@ -49,13 +68,13 @@ export default function ItemList() {
     const cmp: Record<Sort, (a: Item, b: Item) => number> = {
       updated: (a, b) => b.updatedAt - a.updatedAt,
       name: (a, b) => a.name.localeCompare(b.name),
-      price: (a, b) => (b.price ?? -1) - (a.price ?? -1),
-      location: (a, b) => (a.location ?? '￿').localeCompare(b.location ?? '￿'),
+      price: (a, b) => Math.max(-1, ...prices(b)) - Math.max(-1, ...prices(a)),
+      location: (a, b) => (itemLocations(a)[0] ?? '￿').localeCompare(itemLocations(b)[0] ?? '￿'),
     }
     return out.sort(cmp[sort])
   }, [items, q, cat, loc, sort])
 
-  const total = filtered.reduce((s, i) => s + (i.price ?? 0) * (i.quantity || 1), 0)
+  const total = filtered.reduce((s, i) => s + (itemTotalValue(i) ?? 0), 0)
   const catName = new Map((categories ?? []).map((c) => [c.id, c.name]))
 
   if (!items) return null
@@ -120,10 +139,10 @@ export default function ItemList() {
                       {it.quantity > 1 && <span className="muted"> ×{it.quantity}</span>}
                     </strong>
                     <span className="muted small">
-                      {[it.categoryId && catName.get(it.categoryId), it.location].filter(Boolean).join(' · ')}
+                      {[it.categoryId && catName.get(it.categoryId), locationText(it)].filter(Boolean).join(' · ')}
                     </span>
                   </div>
-                  {it.price !== undefined && <span className="price">{formatPrice(it.price)}</span>}
+                  {priceText(it) && <span className="price">{priceText(it)}</span>}
                 </Link>
               </li>
             ))}

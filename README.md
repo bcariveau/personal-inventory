@@ -9,6 +9,7 @@ A secure, private, offline-first web app (PWA) for cataloguing everything you ow
 - **Items** with name, category, location, condition, quantity, price, purchase date, serial number, UPC, notes and photos.
 - **User-defined categories** with their own attributes (text, number, date, yes/no, choice list, link). For example, "Electronics" can have *Model* and *Warranty until*.
 - **Custom attributes** on any item, for one-off fields.
+- **Per-unit details**: when you own several of something, tick the details that differ between them (serial number, price, location, any category or custom attribute) and each unit gets its own values; everything else stays shared. Serial-number-like details are suggested. Add more units later by raising the count and filling in just the new ones. CSV export writes one row per unit.
 - **Photos**: on phones, **Take photo** opens the phone's camera app; on computers with a webcam it opens an in-app camera. You can also pick existing images. Photos are downscaled and stored on the device.
 - **Text recognition (OCR)**: tap **Aa** on a photo, or **Scan a label**, to read the text in it. Likely serial numbers, model numbers, UPCs and prices are offered as one-tap suggestions, and you can send any recognized line to a field. This runs on the device with [Tesseract.js](https://github.com/naptha/tesseract.js), so photos never leave the phone.
 - **Barcode scanning** into the UPC and serial number fields, on browsers that support the `BarcodeDetector` API (Chrome on Android, for example).

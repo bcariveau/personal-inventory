@@ -73,7 +73,28 @@ describe('backup', () => {
     await db.items.put(item({ name: 'TV, "big"', categoryId: 'tv', attributes: { a: 'LG' }, customAttributes: [{ name: 'Color', value: 'Black' }] }))
     const [header, row] = (await exportCSV()).split('\r\n')
     expect(header.endsWith('Brand,Color')).toBe(true)
-    expect(row.startsWith('"TV, ""big""",tv')).toBe(true)
+    expect(row.startsWith('"TV, ""big""",,tv')).toBe(true)
+  })
+
+  it('writes one row per unit for items tracked per unit', async () => {
+    await db.items.put(
+      item({
+        name: 'Phone',
+        quantity: 2,
+        price: 300,
+        customAttributes: [{ name: 'IMEI', value: '' }],
+        perUnit: ['c:IMEI', 'location'],
+        units: [
+          { id: 'u1', label: 'Mine', values: { 'c:IMEI': '111', location: 'Desk' } },
+          { id: 'u2', values: { 'c:IMEI': '222' } },
+        ],
+      }),
+    )
+    const [header, a, b, extra] = (await exportCSV()).split('\r\n')
+    expect(header).toBe('Name,Unit,Category,Serial number,UPC,Price,Purchase date,Location,Condition,Quantity,Notes,IMEI')
+    expect(a).toBe('Phone,Mine,,,,300,,Desk,,1,,111')
+    expect(b).toBe('Phone,#2,,,,300,,,,1,,222')
+    expect(extra).toBeUndefined()
   })
 })
 
