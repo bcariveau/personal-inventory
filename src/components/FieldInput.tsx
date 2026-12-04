@@ -81,7 +81,7 @@ export function FieldInput({ field, id, value, onChange, onScan, bare, unitId }:
 export function PerUnitNote({ label, bare, onJump }: { label: string; bare?: boolean; onJump?: () => void }) {
   const note = (
     <button type="button" className="per-unit-note" onClick={onJump}>
-      Per unit ↓
+      Per unit · set in Units
     </button>
   )
   if (bare) return note

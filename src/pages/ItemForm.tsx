@@ -15,15 +15,17 @@ import {
   removeCustom,
   renameCustom,
   setCustomType,
+  splitField,
   splittableFields,
   toModel,
   unitLabel,
+  unsplitField,
   type CustomDef,
   type FieldInfo,
   type FieldModel,
 } from '../lib/units'
 import { FieldInput, PerUnitNote } from '../components/FieldInput'
-import { UnitsEditor } from '../components/UnitsEditor'
+import { UnitsEditor, confirmMerge } from '../components/UnitsEditor'
 import { BarcodeScanner } from '../components/BarcodeScanner'
 import { PhotoImg } from '../components/Thumb'
 import { OcrPanel, type OcrTarget } from '../components/OcrPanel'
@@ -359,6 +361,19 @@ export default function ItemForm() {
           <PerUnitNote label={name} bare onJump={jumpToUnits} />
         ) : (
           <FieldInput field={f} id={`custom-${i}`} bare value={model.shared[key]} onChange={(v) => setField(key, v)} />
+        )}
+        {name.trim() && (quantity >= 2 || split) && (
+          <label className="check small per-unit-toggle">
+            <input
+              type="checkbox"
+              checked={isPerUnit(key)}
+              onChange={(e) => {
+                if (e.target.checked) setModel((m) => splitField(m, key, quantity, f.likelyUnique))
+                else if (confirmMerge(model, f)) setModel((m) => unsplitField(m, key))
+              }}
+            />
+            Different for each unit
+          </label>
         )}
       </div>
     )

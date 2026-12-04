@@ -33,6 +33,15 @@ interface Props {
 
 const fmt = (v: AttrValue) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v))
 
+/** Before sharing a per-unit detail again: asks to confirm if the units' values differ (all but one are discarded). */
+export function confirmMerge(model: FieldModel, f: FieldInfo): boolean {
+  const values = distinctUnitValues(model, f.key)
+  if (values.length <= 1) return true
+  return confirm(
+    `Your units have ${values.length} different ${f.label.toLowerCase()} values. Sharing one value for all of them keeps only “${fmt(values[0])}” and discards the others.`,
+  )
+}
+
 export function UnitsEditor({ model, setModel, fields, quantity, newUnits, onAdded, onScan, onReadLabel, unitPhotos, unitHasPhotos }: Props) {
   const [showAll, setShowAll] = useState(false)
   // Details toggled during this edit stay listed, so unticking one doesn't make it vanish.
@@ -42,7 +51,7 @@ export function UnitsEditor({ model, setModel, fields, quantity, newUnits, onAdd
   const perUnitFields = model.perUnit.map((k) => byKey.get(k)).filter((f): f is FieldInfo => !!f && f.key !== PHOTOS_KEY)
   const photosPerUnit = model.perUnit.includes(PHOTOS_KEY)
   const hasDetails = (u: FieldModel['units'][number]) => !unitIsEmpty(u) || unitHasPhotos(u.id)
-  const visible = showAll ? fields : fields.filter((f) => f.likelyUnique || model.perUnit.includes(f.key) || touched.has(f.key))
+  const visible = showAll ? fields : fields.filter((f) => f.likelyUnique || f.kind === 'custom' || model.perUnit.includes(f.key) || touched.has(f.key))
   const hidden = fields.length - visible.length
 
   const toggle = (f: FieldInfo, on: boolean) => {
@@ -51,13 +60,7 @@ export function UnitsEditor({ model, setModel, fields, quantity, newUnits, onAdd
     if (f.key === PHOTOS_KEY && model.units.some((u) => unitHasPhotos(u.id))) {
       if (!confirm('Photos taken for each unit will become shared photos of the whole item.')) return
     }
-    const values = distinctUnitValues(model, f.key)
-    if (values.length > 1) {
-      const ok = confirm(
-        `Your units have ${values.length} different ${f.label.toLowerCase()} values. Sharing one value for all of them keeps only “${fmt(values[0])}” and discards the others.`,
-      )
-      if (!ok) return
-    }
+    if (!confirmMerge(model, f)) return
     setModel((m) => unsplitField(m, f.key))
   }
 
