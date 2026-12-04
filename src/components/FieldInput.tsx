@@ -13,11 +13,13 @@ interface Props {
   onScan?: () => void
   /** Hides the label (e.g. custom attribute rows, which have their own name input). */
   bare?: boolean
+  /** The unit this input edits, for per-unit details. */
+  unitId?: string
 }
 
 /** Input for any item detail: core field, category attribute or custom attribute. */
-export function FieldInput({ field, id, value, onChange, onScan, bare }: Props) {
-  if (field.kind === 'attr' && field.def) return <AttributeInput id={id} def={field.def} value={value} onChange={onChange} />
+export function FieldInput({ field, id, value, onChange, onScan, bare, unitId }: Props) {
+  if (field.def) return <AttributeInput id={id} def={field.def} value={value} onChange={onChange} target={{ key: field.key, unitId }} bare={bare} />
   const str = value === undefined ? '' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)
   const set = (s: string) => onChange(s === '' ? undefined : s)
   let input: ReactNode

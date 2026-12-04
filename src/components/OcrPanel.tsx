@@ -12,10 +12,12 @@ interface Props {
   targets: OcrTarget[]
   onApply: (targetKey: string, value: string) => void
   onClose: () => void
+  /** Reading text for one field: tapping a line or suggestion fills it directly, and all text can be used at once. */
+  single?: boolean
 }
 
 /** Runs on-device text recognition on a photo and lets the user send text into form fields. */
-export function OcrPanel({ image, targets, onApply, onClose }: Props) {
+export function OcrPanel({ image, targets, onApply, onClose, single }: Props) {
   const url = useObjectURL(image)
   const [lines, setLines] = useState<string[]>()
   const [suggestions, setSuggestions] = useState<OcrSuggestion[]>([])
@@ -51,7 +53,7 @@ export function OcrPanel({ image, targets, onApply, onClose }: Props) {
           {url && <img src={url} alt="" />}
           <div>
             <h2>Read text</h2>
-            <p className="muted small">Tap a line to put it into a field.</p>
+            <p className="muted small">{single ? `Tap a line to put it into ${targets[0].label}. You can edit it afterwards.` : 'Tap a line to put it into a field.'}</p>
           </div>
         </div>
 
@@ -68,7 +70,7 @@ export function OcrPanel({ image, targets, onApply, onClose }: Props) {
             <h3>Suggestions</h3>
             <div className="chips">
               {suggestions.map((s, i) => (
-                <button key={i} type="button" className="chip" onClick={() => apply(s.field, s.value, s.label)}>
+                <button key={i} type="button" className="chip" onClick={() => (single ? apply(targets[0].key, s.value, targets[0].label) : apply(s.field, s.value, s.label))}>
                   <span className="muted">{s.label}</span> {s.value}
                 </button>
               ))}
@@ -83,7 +85,11 @@ export function OcrPanel({ image, targets, onApply, onClose }: Props) {
             <ul className="ocr-lines">
               {lines.map((l, i) => (
                 <li key={i}>
-                  <button type="button" className={selected === l ? 'active' : ''} onClick={() => setSelected(selected === l ? undefined : l)}>
+                  <button
+                    type="button"
+                    className={selected === l ? 'active' : ''}
+                    onClick={() => (single ? apply(targets[0].key, l, targets[0].label) : setSelected(selected === l ? undefined : l))}
+                  >
                     {l}
                   </button>
                   {selected === l && (
@@ -98,6 +104,11 @@ export function OcrPanel({ image, targets, onApply, onClose }: Props) {
                 </li>
               ))}
             </ul>
+            {single && lines.length > 1 && (
+              <button type="button" className="block" onClick={() => apply(targets[0].key, lines.join(' '), targets[0].label)}>
+                Use all the text
+              </button>
+            )}
           </section>
         )}
 

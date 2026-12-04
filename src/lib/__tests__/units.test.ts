@@ -13,6 +13,8 @@ import {
   resizeUnits,
   splitField,
   splittableFields,
+  setCustomType,
+  PHOTOS_KEY,
   toModel,
   unitSearchText,
   unsplitField,
@@ -43,7 +45,7 @@ beforeEach(async () => {
 describe('splittableFields', () => {
   it('suggests serial-like details first', () => {
     const c = cat('c', [['a1', 'Color'], ['a2', 'IMEI']])
-    const fields = splittableFields(c, ['Asset tag', 'Warranty'])
+    const fields = splittableFields(c, [{ name: 'Asset tag', type: 'text' }, { name: 'Warranty', type: 'text' }])
     const unique = fields.filter((f) => f.likelyUnique).map((f) => f.key)
     expect(unique).toEqual(['serialNumber', 'a:a2', 'c:Asset tag'])
     expect(fields.slice(0, 3).map((f) => f.key)).toEqual(unique)
@@ -190,5 +192,49 @@ describe('derived values', () => {
     const copy = cloneForCopy(m, fields)
     expect(copy.units.map((u) => u.id)).not.toContain('u1')
     expect(copy.units.map((u) => u.values)).toEqual([{ location: 'Garage' }, { location: 'Shed' }])
+  })
+})
+
+describe('attribute types', () => {
+  it('custom attributes keep their type, and money is stored as a number per unit', () => {
+    let m = toModel(item({ quantity: 2, customAttributes: [{ name: 'Insured for', value: '250', type: 'currency' }] }))
+    expect(m.customs).toEqual([{ name: 'Insured for', type: 'currency' }])
+    m = splitField(m, customKey('Insured for'), 2, false)
+    m.units[1].values[customKey('Insured for')] = '300.5'
+    const out = fromModel(m, undefined)
+    expect(out.customAttributes).toEqual([{ name: 'Insured for', value: '', type: 'currency' }])
+    expect(out.units!.map((u) => u.values['c:Insured for'])).toEqual([250, 300.5])
+  })
+
+  it('switching a custom attribute to or from a photo clears its values', () => {
+    let m = toModel(item({ customAttributes: [{ name: 'Receipt', value: 'paper' }] }))
+    m = setCustomType(m, 0, 'ocr')
+    expect(m.shared['c:Receipt']).toBe('paper') // text-like types keep the value
+    m = setCustomType(m, 0, 'photo')
+    expect(m.shared['c:Receipt']).toBeUndefined()
+    expect(m.customs[0].type).toBe('photo')
+  })
+
+  it('a category photo attribute keeps its type when it becomes a custom attribute', () => {
+    const from = cat('a', [['r', 'Receipt']])
+    from.attributes[0].type = 'photo'
+    const m = remapCategory(toModel(item({ categoryId: 'a', attributes: { r: 'photo-id' } })), from, undefined)
+    expect(m.customs).toEqual([{ name: 'Receipt', type: 'photo' }])
+    expect(fromModel(m, undefined).customAttributes).toEqual([{ name: 'Receipt', value: 'photo-id', type: 'photo' }])
+  })
+
+  it('duplicates drop photo values, which point at the original item\'s photos', () => {
+    const m = toModel(item({ customAttributes: [{ name: 'Receipt', value: 'photo-id', type: 'photo' }, { name: 'Color', value: 'Red' }] }))
+    const copy = cloneForCopy(m, splittableFields(undefined, m.customs))
+    expect(copy.shared).toEqual({ 'c:Color': 'Red' })
+  })
+
+  it('photos can be tracked per unit', () => {
+    const fields = splittableFields(undefined, [])
+    expect(fields.map((f) => f.key)).toContain(PHOTOS_KEY)
+    const m = splitField(toModel(item({ quantity: 3 })), PHOTOS_KEY, 3, false)
+    const out = fromModel(m, undefined)
+    expect(out.perUnit).toEqual([PHOTOS_KEY])
+    expect(out.quantity).toBe(3)
   })
 })

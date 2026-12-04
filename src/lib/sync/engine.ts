@@ -1,5 +1,5 @@
 import { decryptFile, decryptRecord, encryptFile, encryptRecord } from '../crypto'
-import { db as defaultDb, localChanges, setChangeTracking, trackEverything, type Category, type HomeVaultDB, type Item, type OutboxEntry } from '../db'
+import { db as defaultDb, localChanges, photoVersion, setChangeTracking, trackEverything, type Category, type HomeVaultDB, type Item, type OutboxEntry } from '../db'
 import type { PushRow, RemoteRecord, SyncTransport } from './types'
 
 export interface VaultLink {
@@ -23,6 +23,9 @@ interface PhotoMeta {
   itemId: string
   createdAt: number
   type: string
+  updatedAt?: number
+  unitId?: string
+  attr?: boolean
 }
 
 function describeError(e: unknown): string {
@@ -227,8 +230,15 @@ export class SyncEngine {
       const p = await d.photos.get(e.id)
       if (!p) return { ...tomb(), updated_at: Date.now() }
       await this.transport.uploadFile(vaultId, p.id, await encryptFile(key, vaultId, p.id, p.blob))
-      const meta: PhotoMeta = { itemId: p.itemId, createdAt: p.createdAt, type: p.blob.type || 'image/jpeg' }
-      return { id: p.id, kind: 'photo', data: await encryptRecord(key, vaultId, 'photo', p.id, meta), updated_at: p.createdAt }
+      const meta: PhotoMeta = {
+        itemId: p.itemId,
+        createdAt: p.createdAt,
+        type: p.blob.type || 'image/jpeg',
+        ...(p.updatedAt !== undefined && { updatedAt: p.updatedAt }),
+        ...(p.unitId && { unitId: p.unitId }),
+        ...(p.attr && { attr: true }),
+      }
+      return { id: p.id, kind: 'photo', data: await encryptRecord(key, vaultId, 'photo', p.id, meta), updated_at: photoVersion(p) }
     }
     const rec = e.kind === 'item' ? await d.items.get(e.id) : await d.categories.get(e.id)
     if (!rec) return { ...tomb(), updated_at: Math.max(e.updatedAt, Date.now()) }
@@ -257,11 +267,15 @@ export class SyncEngine {
     const key = this.key!
     const outboxKey = `${row.kind}:${row.id}`
     // Photo files are fetched before opening the transaction (network calls can't run inside one).
-    let photo: { meta: PhotoMeta; blob: Blob } | undefined
-    if (row.kind === 'photo' && !row.deleted && !(await d.photos.get(row.id))) {
+    // A photo already on this device only needs its details (unit, role) updated, not its file.
+    let photo: { meta: PhotoMeta; blob?: Blob } | undefined
+    if (row.kind === 'photo' && !row.deleted) {
       const meta = await decryptRecord<PhotoMeta>(key, vaultId, 'photo', row.id, row.data!)
-      const sealed = await this.transport.downloadFile(vaultId, row.id)
-      photo = { meta, blob: await decryptFile(key, vaultId, row.id, sealed, meta.type) }
+      photo = { meta }
+      if (!(await d.photos.get(row.id))) {
+        const sealed = await this.transport.downloadFile(vaultId, row.id)
+        photo.blob = await decryptFile(key, vaultId, row.id, sealed, meta.type)
+      }
     }
     const value =
       !row.deleted && row.kind !== 'photo' ? await decryptRecord<Item | Category>(key, vaultId, row.kind, row.id, row.data!) : undefined
@@ -271,7 +285,15 @@ export class SyncEngine {
       if (pending && pending.updatedAt >= row.updated_at) return // our unsent change is newer
       if (row.kind === 'photo') {
         if (row.deleted) await d.photos.delete(row.id)
-        else if (photo) await d.photos.put({ id: row.id, itemId: photo.meta.itemId, createdAt: photo.meta.createdAt, blob: photo.blob })
+        else if (photo) {
+          const local = await d.photos.get(row.id)
+          if (local && photoVersion(local) >= row.updated_at && !pending) return
+          const blob = local?.blob ?? photo.blob
+          if (blob) {
+            const { itemId, createdAt, updatedAt, unitId, attr } = photo.meta
+            await d.photos.put({ id: row.id, itemId, createdAt, blob, updatedAt, unitId, attr })
+          }
+        }
       } else {
         const table = row.kind === 'item' ? d.items : d.categories
         const local = await table.get(row.id)

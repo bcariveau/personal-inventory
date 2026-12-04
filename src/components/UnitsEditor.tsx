@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { AttrValue } from '../lib/db'
 import {
+  PHOTOS_KEY,
   distinctUnitValues,
   removeUnit,
   resizeUnits,
@@ -25,23 +26,31 @@ interface Props {
   onAdded: (ids: string[]) => void
   onScan: (unitId: string, key: string) => void
   onReadLabel: (unitId: string) => void
+  /** The unit's photos and add-photo button, when photos are tracked per unit. */
+  unitPhotos: (unitId: string) => ReactNode
+  unitHasPhotos: (unitId: string) => boolean
 }
 
 const fmt = (v: AttrValue) => (typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v))
 
-export function UnitsEditor({ model, setModel, fields, quantity, newUnits, onAdded, onScan, onReadLabel }: Props) {
+export function UnitsEditor({ model, setModel, fields, quantity, newUnits, onAdded, onScan, onReadLabel, unitPhotos, unitHasPhotos }: Props) {
   const [showAll, setShowAll] = useState(false)
   // Details toggled during this edit stay listed, so unticking one doesn't make it vanish.
   const [touched, setTouched] = useState<Set<string>>(() => new Set(model.perUnit))
   const split = model.units.length > 0
   const byKey = new Map(fields.map((f) => [f.key, f]))
-  const perUnitFields = model.perUnit.map((k) => byKey.get(k)).filter((f): f is FieldInfo => !!f)
+  const perUnitFields = model.perUnit.map((k) => byKey.get(k)).filter((f): f is FieldInfo => !!f && f.key !== PHOTOS_KEY)
+  const photosPerUnit = model.perUnit.includes(PHOTOS_KEY)
+  const hasDetails = (u: FieldModel['units'][number]) => !unitIsEmpty(u) || unitHasPhotos(u.id)
   const visible = showAll ? fields : fields.filter((f) => f.likelyUnique || model.perUnit.includes(f.key) || touched.has(f.key))
   const hidden = fields.length - visible.length
 
   const toggle = (f: FieldInfo, on: boolean) => {
     setTouched((t) => new Set(t).add(f.key))
     if (on) return setModel((m) => splitField(m, f.key, quantity, f.likelyUnique))
+    if (f.key === PHOTOS_KEY && model.units.some((u) => unitHasPhotos(u.id))) {
+      if (!confirm('Photos taken for each unit will become shared photos of the whole item.')) return
+    }
     const values = distinctUnitValues(model, f.key)
     if (values.length > 1) {
       const ok = confirm(
@@ -53,7 +62,7 @@ export function UnitsEditor({ model, setModel, fields, quantity, newUnits, onAdd
   }
 
   const resize = (n: number) => {
-    const res = resizeUnits(model, n)
+    const res = n < model.units.length && model.units.slice(n).some(hasDetails) ? null : resizeUnits(model, n)
     if (!res) {
       alert(`Unit ${unitLabel(model.units[model.units.length - 1], model.units.length - 1)} has details. Remove it with its ✕ button instead.`)
       return
@@ -141,7 +150,8 @@ export function UnitsEditor({ model, setModel, fields, quantity, newUnits, onAdd
                     aria-label={`Remove unit ${i + 1}`}
                     disabled={model.units.length <= 1}
                     onClick={() => {
-                      if (!unitIsEmpty(u) && !confirm(`Remove unit #${i + 1} and its details?`)) return
+                      const msg = unitHasPhotos(u.id) ? `Remove unit #${i + 1}? Its details are deleted and its photos become shared photos.` : `Remove unit #${i + 1} and its details?`
+                      if (hasDetails(u) && !confirm(msg)) return
                       setModel((m) => removeUnit(m, u.id))
                     }}
                   >
@@ -157,9 +167,11 @@ export function UnitsEditor({ model, setModel, fields, quantity, newUnits, onAdd
                       value={u.values[f.key]}
                       onChange={(v) => setValue(u.id, f.key, v)}
                       onScan={() => onScan(u.id, f.key)}
+                      unitId={u.id}
                     />
                   ))}
                 </div>
+                {photosPerUnit && unitPhotos(u.id)}
                 <div className="actions wrap unit-actions">
                   <button type="button" onClick={() => onReadLabel(u.id)}>
                     🔎 Read label

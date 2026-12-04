@@ -1,9 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import type { ReactNode } from 'react'
 import { db, deleteItem, formatAttrValue, type AttrValue, type AttributeDef } from '../lib/db'
-import { isSplit, itemTotalValue, perUnitColumns, unitLabel } from '../lib/units'
+import { PHOTOS_KEY, customDef, isSplit, itemTotalValue, perUnitColumns, unitLabel } from '../lib/units'
 import { formatDate, formatPrice } from '../lib/format'
-import { PhotoImg } from '../components/Thumb'
+import { PhotoImg, StoredPhoto } from '../components/Thumb'
 
 export default function ItemDetail() {
   const { id } = useParams()
@@ -27,9 +28,22 @@ export default function ItemDetail() {
   const split = isSplit(item)
   const columns = perUnitColumns(item, category)
   const total = itemTotalValue(item)
-  const showCell = (key: string, def: AttributeDef | undefined, v: AttrValue | undefined) =>
-    key === 'price' ? formatPrice(v as number | undefined) : key === 'purchaseDate' ? formatDate(v as string | undefined) : formatAttrValue(def, v)
-  const fields: [string, string | undefined][] = [
+  const unitPhotos = (unitId: string) => (photos ?? []).filter((p) => !p.attr && p.unitId === unitId)
+  const validUnits = new Set(split && item.perUnit!.includes(PHOTOS_KEY) ? item.units!.map((u) => u.id) : [])
+  const gallery = (photos ?? []).filter((p) => !p.attr && !(p.unitId && validUnits.has(p.unitId)))
+  /** A detail's value for display: photos as images, money and dates formatted. */
+  const show = (key: string, def: AttributeDef | undefined, v: AttrValue | undefined, unitId?: string): ReactNode => {
+    if (key === PHOTOS_KEY && unitId) {
+      const list = unitPhotos(unitId)
+      return list.length ? <span className="cell-photos">{list.map((p) => <PhotoImg key={p.id} blob={p.blob} alt="" className="cell-photo" />)}</span> : ''
+    }
+    if (v === undefined || v === '') return ''
+    if (def?.type === 'photo') return <StoredPhoto id={String(v)} alt={def.name} className={unitId ? 'cell-photo' : 'attr-photo'} />
+    if (key === 'price') return formatPrice(v as number)
+    if (key === 'purchaseDate' || def?.type === 'date') return formatDate(String(v))
+    return formatAttrValue(def, v)
+  }
+  const fields: [string, ReactNode][] = [
     ['Category', category?.name],
     ['Location', item.location],
     ['Condition', item.condition],
@@ -40,9 +54,10 @@ export default function ItemDetail() {
     ['Serial number', item.serialNumber],
     ['UPC', item.upc],
   ]
-  const catFields: [string, string][] = (category?.attributes ?? []).map((d) => [
-    d.name,
-    formatAttrValue(d, item.attributes[d.id]),
+  const catFields: [string, ReactNode][] = (category?.attributes ?? []).map((d) => [d.name, show(`a:${d.id}`, d, item.attributes[d.id])])
+  const customFields: [string, ReactNode][] = item.customAttributes.map((c) => [
+    c.name,
+    show(`c:${c.name}`, customDef({ name: c.name, type: c.type ?? 'text' }), c.value),
   ])
 
   const onDelete = async () => {
@@ -53,16 +68,16 @@ export default function ItemDetail() {
 
   return (
     <div className="page detail">
-      {photos && photos.length > 0 && (
+      {gallery.length > 0 && (
         <div className="gallery">
-          {photos.map((p) => (
+          {gallery.map((p) => (
             <PhotoImg key={p.id} blob={p.blob} alt={item.name} />
           ))}
         </div>
       )}
       <h1>{item.name}</h1>
       <dl className="fields">
-        {[...fields, ...catFields, ...item.customAttributes.map((c) => [c.name, c.value] as [string, string])]
+        {[...fields, ...catFields, ...customFields]
           .filter(([, v]) => v)
           .map(([k, v], i) => (
             <div key={i}>
@@ -90,7 +105,7 @@ export default function ItemDetail() {
                     <td>{unitLabel(u, i)}</td>
                     {columns.map((c) => (
                       <td key={c.key} className={c.key === 'notes' ? 'notes' : undefined}>
-                        {showCell(c.key, c.def, u.values[c.key]) || <span className="muted">—</span>}
+                        {show(c.key, c.def, u.values[c.key], u.id) || <span className="muted">—</span>}
                       </td>
                     ))}
                   </tr>

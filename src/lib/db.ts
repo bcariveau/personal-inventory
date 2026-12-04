@@ -1,7 +1,28 @@
 import Dexie, { type EntityTable } from 'dexie'
-import { fromModel, isSplit, remapCategory, toModel } from './units'
+import { fromModel, remapCategory, toModel } from './units'
+import { formatPrice } from './format'
 
-export type AttrType = 'text' | 'number' | 'date' | 'boolean' | 'select' | 'url'
+export type AttrType = 'text' | 'number' | 'currency' | 'date' | 'boolean' | 'select' | 'url' | 'photo' | 'ocr'
+
+/**
+ * Attribute types:
+ *   currency → a money amount (stored as a number, shown in the currency chosen in Settings)
+ *   photo    → the id of a Photo with `attr: true` (e.g. a receipt), shown only in that field
+ *   ocr      → text read from a photo, which the user can also type or correct by hand
+ */
+export const ATTR_TYPES: { value: AttrType; label: string }[] = [
+  { value: 'text', label: 'Text' },
+  { value: 'number', label: 'Number' },
+  { value: 'currency', label: 'Dollars' },
+  { value: 'date', label: 'Date' },
+  { value: 'boolean', label: 'Yes / No' },
+  { value: 'select', label: 'Choice list' },
+  { value: 'url', label: 'Link' },
+  { value: 'photo', label: 'Photo' },
+  { value: 'ocr', label: 'Text from photo' },
+]
+/** Custom attributes have no options list or checkbox, so they skip those two types. */
+export const CUSTOM_ATTR_TYPES = ATTR_TYPES.filter((t) => t.value !== 'select' && t.value !== 'boolean')
 export type AttrValue = string | number | boolean
 
 export interface AttributeDef {
@@ -26,6 +47,8 @@ export type Condition = (typeof CONDITIONS)[number]
 export interface CustomAttribute {
   name: string
   value: string
+  /** Missing means text. */
+  type?: AttrType
 }
 
 /** One physical unit of an item tracked per unit. Holds values for the item's per-unit details. */
@@ -65,7 +88,15 @@ export interface Photo {
   itemId: string
   blob: Blob
   createdAt: number
+  /** Version of the photo's details (unit, role); missing means createdAt. */
+  updatedAt?: number
+  /** The unit this photo shows, when photos are tracked per unit. */
+  unitId?: string
+  /** True for a photo attribute's value (e.g. a receipt): not shown in the gallery. */
+  attr?: boolean
 }
+
+export const photoVersion = (p: Pick<Photo, 'createdAt' | 'updatedAt'>) => p.updatedAt ?? p.createdAt
 
 // Database name predates the HomeVault name; keep it so existing data is preserved.
 export type RecordKind = 'item' | 'category' | 'photo'
@@ -141,12 +172,22 @@ export async function saveItem(item: Item, photos: { put?: Photo[]; remove?: str
   await database.transaction('rw', [database.items, database.photos, database.outbox], async () => {
     await database.items.put(item)
     if (photos.remove?.length) await database.photos.bulkDelete(photos.remove)
-    const existing = new Set((await database.photos.bulkGet((photos.put ?? []).map((p) => p.id))).map((p) => p?.id))
-    const added = (photos.put ?? []).filter((p) => !existing.has(p.id))
-    if (photos.put?.length) await database.photos.bulkPut(photos.put)
+    const before = new Map(
+      (await database.photos.bulkGet((photos.put ?? []).map((p) => p.id))).filter((p): p is Photo => !!p).map((p) => [p.id, p]),
+    )
+    // New photos, and existing ones moved to another unit or role, are uploaded (with a new version).
+    const changedPhotos: Photo[] = []
+    for (const p of photos.put ?? []) {
+      const old = before.get(p.id)
+      if (!old) changedPhotos.push(p)
+      else if ((old.unitId ?? '') !== (p.unitId ?? '') || !!old.attr !== !!p.attr) {
+        changedPhotos.push({ ...p, blob: old.blob, updatedAt: nextVersion(photoVersion(old)) })
+      }
+    }
+    if (changedPhotos.length) await database.photos.bulkPut(changedPhotos)
     await track(database, [
       { kind: 'item', id: item.id, deleted: false, updatedAt: item.updatedAt },
-      ...added.map((p) => ({ kind: 'photo' as const, id: p.id, deleted: false, updatedAt: p.createdAt })),
+      ...changedPhotos.map((p) => ({ kind: 'photo' as const, id: p.id, deleted: false, updatedAt: photoVersion(p) })),
       ...(photos.remove ?? []).map((id) => ({ kind: 'photo' as const, id, deleted: true, updatedAt: now })),
     ])
   })
@@ -183,7 +224,7 @@ export async function deleteCategory(id: string, database = db) {
     const items = await database.items.where('categoryId').equals(id).toArray()
     const now = nextVersion(Math.max(cat.updatedAt, ...items.map((i) => i.updatedAt)))
     for (const item of items) {
-      const moved = isSplit(item) ? fromModel(remapCategory(toModel(item), cat, undefined), undefined) : remapAttributes(item, cat, undefined)
+      const moved = fromModel(remapCategory(toModel(item), cat, undefined), undefined)
       await database.items.put({ ...item, ...moved, categoryId: undefined, updatedAt: now })
     }
     await database.categories.delete(id)
@@ -208,7 +249,7 @@ export async function trackEverything(database = db) {
     await track(database, [
       ...cats.map((c) => ({ kind: 'category' as const, id: c.id, deleted: false, updatedAt: c.updatedAt })),
       ...items.map((i) => ({ kind: 'item' as const, id: i.id, deleted: false, updatedAt: i.updatedAt })),
-      ...photos.map((p) => ({ kind: 'photo' as const, id: p.id, deleted: false, updatedAt: p.createdAt })),
+      ...photos.map((p) => ({ kind: 'photo' as const, id: p.id, deleted: false, updatedAt: photoVersion(p) })),
     ])
     trackChanges = wasOn
   })
@@ -224,6 +265,11 @@ export async function trackChangesFor(entries: Omit<OutboxEntry, 'key'>[], datab
 export function formatAttrValue(def: AttributeDef | undefined, v: AttrValue | undefined): string {
   if (v === undefined || v === '') return ''
   if (def?.type === 'boolean' || typeof v === 'boolean') return v ? 'Yes' : 'No'
+  if (def?.type === 'currency') {
+    const n = typeof v === 'number' ? v : Number(v)
+    return Number.isNaN(n) ? String(v) : formatPrice(n)
+  }
+  if (def?.type === 'photo') return 'Photo'
   return String(v)
 }
 

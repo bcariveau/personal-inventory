@@ -1,4 +1,4 @@
-import { db, isTrackingChanges, trackChangesFor, type AttrValue, type Category, type Item, type OutboxEntry, type Unit } from './db'
+import { db, isTrackingChanges, photoVersion, trackChangesFor, type AttrValue, type Category, type Item, type OutboxEntry, type Photo, type Unit } from './db'
 import { isSplit, sharedValue, unitLabel, unitValue } from './units'
 
 export const BACKUP_FORMAT = 'personal-inventory-backup'
@@ -10,6 +10,9 @@ interface PhotoJSON {
   type: string
   data: string // base64
   createdAt: number
+  updatedAt?: number
+  unitId?: string
+  attr?: boolean
 }
 
 export interface Backup {
@@ -56,6 +59,9 @@ export async function exportBackup(includePhotos = true): Promise<Backup> {
         type: p.blob.type || 'image/jpeg',
         data: await blobToBase64(p.blob),
         createdAt: p.createdAt,
+        ...(p.updatedAt !== undefined && { updatedAt: p.updatedAt }),
+        ...(p.unitId && { unitId: p.unitId }),
+        ...(p.attr && { attr: true }),
       })),
     ),
   }
@@ -73,11 +79,14 @@ export async function importBackup(raw: unknown, mode: 'merge' | 'replace') {
   if ((b.version ?? 0) > BACKUP_VERSION) {
     throw new Error('This backup was made by a newer version of the app.')
   }
-  let photos = (b.photos ?? []).map((p) => ({
+  let photos: Photo[] = (b.photos ?? []).map((p) => ({
     id: p.id,
     itemId: p.itemId,
     blob: base64ToBlob(p.data, p.type),
     createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+    unitId: p.unitId,
+    attr: p.attr,
   }))
   let { categories, items } = b as Backup
   const syncing = isTrackingChanges()
@@ -86,12 +95,12 @@ export async function importBackup(raw: unknown, mode: 'merge' | 'replace') {
     const now = Date.now()
     categories = categories.map((c) => ({ ...c, updatedAt: now }))
     items = items.map((i) => ({ ...i, updatedAt: now }))
-    photos = [...photos].sort((x, y) => x.createdAt - y.createdAt).map((p, i) => ({ ...p, createdAt: now + i }))
+    photos = [...photos].sort((x, y) => x.createdAt - y.createdAt).map((p, i) => ({ ...p, createdAt: now + i, updatedAt: undefined }))
   }
   const asEntries = (deleted: boolean, now = Date.now()): Omit<OutboxEntry, 'key'>[] => [
     ...categories.map((c) => ({ kind: 'category' as const, id: c.id, deleted, updatedAt: deleted ? now : c.updatedAt })),
     ...items.map((i) => ({ kind: 'item' as const, id: i.id, deleted, updatedAt: deleted ? now : i.updatedAt })),
-    ...photos.map((p) => ({ kind: 'photo' as const, id: p.id, deleted, updatedAt: deleted ? now : p.createdAt })),
+    ...photos.map((p) => ({ kind: 'photo' as const, id: p.id, deleted, updatedAt: deleted ? now : photoVersion(p) })),
   ]
   await db.transaction('rw', [db.items, db.categories, db.photos, db.outbox], async () => {
     if (mode === 'replace') {
@@ -123,8 +132,8 @@ export async function importBackup(raw: unknown, mode: 'merge' | 'replace') {
     }
     const newCats = await newer(db.categories, categories)
     const newItems = await newer(db.items, items)
-    const existingPhotos = new Set((await db.photos.bulkGet(photos.map((p) => p.id))).map((p) => p?.id))
-    const newPhotos = photos.filter((p) => !existingPhotos.has(p.id))
+    const existingPhotos = await db.photos.bulkGet(photos.map((p) => p.id))
+    const newPhotos = photos.filter((p, i) => !existingPhotos[i] || photoVersion(existingPhotos[i]!) < photoVersion(p))
     await db.categories.bulkPut(newCats)
     await db.items.bulkPut(newItems)
     await db.photos.bulkPut(newPhotos)
@@ -154,8 +163,10 @@ export async function exportCSV(): Promise<string> {
     return units.map((unit, i) => {
       const get = (key: string) => str(unit ? unitValue(it, unit, key) : sharedValue(it, key))
       const ext: Record<string, string | undefined> = {}
-      for (const def of cat?.attributes ?? []) ext[def.name] = get(`a:${def.id}`)
-      for (const c of it.customAttributes) ext[c.name] = get(`c:${c.name.trim()}`)
+      // Photo values are internal ids; the CSV just notes that a photo exists.
+      const val = (key: string, type?: string) => (type === 'photo' ? get(key) && 'photo' : get(key))
+      for (const def of cat?.attributes ?? []) ext[def.name] = val(`a:${def.id}`, def.type)
+      for (const c of it.customAttributes) ext[c.name] = val(`c:${c.name.trim()}`, c.type)
       Object.entries(ext).forEach(([k, v]) => v && extra.add(k))
       const core = ['serialNumber', 'upc', 'price', 'purchaseDate', 'location', 'condition'].map(get)
       return [it.name, unit ? unitLabel(unit, i) : undefined, cat?.name, ...core, unit ? 1 : it.quantity, get('notes'), ext] as const

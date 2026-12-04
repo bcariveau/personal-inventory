@@ -1,15 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { db, deleteCategory, newId, nextVersion, saveCategory, type AttributeDef, type AttrType, type Category } from '../lib/db'
+import { ATTR_TYPES, db, deleteCategory, newId, nextVersion, saveCategory, type AttributeDef, type AttrType, type Category } from '../lib/db'
 
-const TYPES: { value: AttrType; label: string }[] = [
-  { value: 'text', label: 'Text' },
-  { value: 'number', label: 'Number' },
-  { value: 'date', label: 'Date' },
-  { value: 'boolean', label: 'Yes / No' },
-  { value: 'select', label: 'Choice list' },
-  { value: 'url', label: 'Link' },
-]
+const TYPES = ATTR_TYPES
 
 export default function CategoryForm() {
   const { id } = useParams()

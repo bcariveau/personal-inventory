@@ -69,6 +69,7 @@ class FakeServer {
   invites = new Map<string, Invite & { used: boolean }>()
   seq = 0
   pushes: PushRow[][] = []
+  downloads = 0
 
   api(userId: string, email: string): VaultApi {
     const s = this
@@ -97,6 +98,7 @@ class FakeServer {
       },
       async downloadFile(v, id) {
         guard(v)
+        s.downloads++
         const f = s.files.get(`${v}/${id}`)
         if (!f) throw new Error('not found')
         return f
@@ -221,6 +223,28 @@ describe('end-to-end encrypted sync', () => {
     expect(await dbB.items.get(tv.id)).toBeUndefined()
     expect(await dbB.photos.count()).toBe(0)
     expect(server.files.size).toBe(0)
+  })
+
+  it('moving a photo to a unit syncs without re-downloading it', async () => {
+    const { a, b, tv } = await setup()
+    const [photo] = await dbB.photos.toArray()
+    const unit = { id: crypto.randomUUID(), values: {} }
+    const split = { ...tv, perUnit: ['photos'], units: [unit, { id: crypto.randomUUID(), values: {} }], quantity: 2, updatedAt: Date.now() + 10 }
+    await saveItem(split, { put: [{ ...photo, unitId: unit.id }] }, dbB)
+    const moved = await dbB.photos.get(photo.id)
+    expect(moved?.updatedAt).toBeGreaterThan(photo.createdAt)
+    await b.sync()
+    const downloads = server.downloads
+    await a.sync()
+    expect(server.downloads).toBe(downloads)
+    const onA = await dbA.photos.get(photo.id)
+    expect(onA?.unitId).toBe(unit.id)
+    expect(new Uint8Array(await onA!.blob.arrayBuffer())).toEqual(new Uint8Array([9, 8, 7]))
+    // An older version of the details doesn't win.
+    await saveItem({ ...split, updatedAt: Date.now() + 20 }, { put: [{ ...onA!, unitId: undefined }] }, dbA)
+    await a.sync()
+    await b.sync()
+    expect((await dbB.photos.get(photo.id))?.unitId).toBeUndefined()
   })
 
   it('latest change wins when both edit offline, on both devices', async () => {

@@ -1,10 +1,11 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { db, newId, saveItem, nextVersion, type AttrValue, type Item, type Photo } from '../lib/db'
+import { CUSTOM_ATTR_TYPES, db, newId, saveItem, nextVersion, type AttrType, type AttrValue, type Item, type Photo } from '../lib/db'
 import { resizeImage } from '../lib/photos'
 import {
   CORE_FIELDS,
+  PHOTOS_KEY,
   addUnits,
   cloneForCopy,
   customKey,
@@ -13,9 +14,11 @@ import {
   remapCategory,
   removeCustom,
   renameCustom,
+  setCustomType,
   splittableFields,
   toModel,
   unitLabel,
+  type CustomDef,
   type FieldInfo,
   type FieldModel,
 } from '../lib/units'
@@ -25,6 +28,7 @@ import { BarcodeScanner } from '../components/BarcodeScanner'
 import { PhotoImg } from '../components/Thumb'
 import { OcrPanel, type OcrTarget } from '../components/OcrPanel'
 import { CameraCapture, useCameraMode } from '../components/CameraCapture'
+import { PhotoFieldsContext, type FieldTarget, type PhotoFields } from '../components/photoFields'
 
 interface Draft {
   name: string
@@ -60,9 +64,14 @@ export default function ItemForm() {
   const [ocrImage, setOcrImage] = useState<Blob>()
   /** The unit a label scan is for, if it was started from a unit card. */
   const [ocrUnit, setOcrUnit] = useState<string>()
+  /** A "text from photo" field being filled from a scan. */
+  const [ocrField, setOcrField] = useState<FieldTarget & { label: string }>()
   const [camera, setCamera] = useState<'photo' | 'label'>()
   const [newUnits, setNewUnits] = useState<Set<string>>(new Set())
+  /** What the next captured or picked photo is for. */
+  const capture = useRef<Capture>({ purpose: 'gallery' })
   const labelInput = useRef<HTMLInputElement>(null)
+  const pickInput = useRef<HTMLInputElement>(null)
   const cameraMode = useCameraMode()
 
   useEffect(() => {
@@ -151,7 +160,7 @@ export default function ItemForm() {
   const isPerUnit = (key: string) => model.perUnit.includes(key)
   const split = model.units.length > 0
   const quantity = split ? model.units.length : Math.max(0, Math.round(Number(draft.quantity) || 0))
-  const customNames = model.customs.map((c) => c.trim()).filter(Boolean)
+  const customNames = model.customs.map((c) => c.name.trim()).filter(Boolean)
   const duplicateCustom = customNames.find((n, i) => customNames.indexOf(n) !== i)
 
   const jumpToUnits = () => document.getElementById('units')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -176,27 +185,70 @@ export default function ItemForm() {
     setDraft({ ...draft, categoryId: newCatId, model: remapCategory(model, category, to) })
   }
 
-  const addPhotos = async (files: Iterable<Blob> | ArrayLike<Blob> | null): Promise<Photo[]> => {
+  const photosPerUnit = isPerUnit(PHOTOS_KEY)
+  const unitIds = new Set(model.units.map((u) => u.id))
+  /** The unit a new photo belongs to: only when photos are tracked per unit. */
+  const photoUnit = (unitId?: string) => (photosPerUnit && unitId && unitIds.has(unitId) ? unitId : undefined)
+
+  const addPhotos = async (files: Iterable<Blob> | ArrayLike<Blob> | null, extra: Pick<Photo, 'unitId' | 'attr'> = {}): Promise<Photo[]> => {
     if (!files) return []
     const added: Photo[] = []
     for (const f of Array.from(files)) {
-      added.push({ id: newId(), itemId: id ?? '', blob: await resizeImage(f), createdAt: Date.now() + added.length })
+      const photo: Photo = { id: newId(), itemId: id ?? '', blob: await resizeImage(f), createdAt: Date.now() + added.length }
+      if (extra.unitId) photo.unitId = extra.unitId
+      if (extra.attr) photo.attr = true
+      added.push(photo)
     }
     setPhotos((p) => [...p, ...added])
     return added
   }
 
-  /** Starts a label scan, optionally for one unit, using whichever camera this device has. */
-  const readLabel = (unitId?: string) => {
-    setOcrUnit(unitId)
-    if (cameraMode === 'webcam') setCamera('label')
-    else labelInput.current?.click()
+  /**
+   * Opens the camera or photo picker. Label and text scans go straight to the camera on phones;
+   * photo fields and unit photos let the phone offer its camera or library.
+   */
+  const startCapture = (c: Capture) => {
+    capture.current = c
+    if (cameraMode === 'webcam' && (c.purpose === 'label' || c.purpose === 'ocr')) setCamera('label')
+    else if (c.purpose === 'label' || c.purpose === 'ocr') labelInput.current?.click()
+    else {
+      if (pickInput.current) pickInput.current.multiple = c.purpose === 'unitPhoto'
+      pickInput.current?.click()
+    }
+  }
+
+  /** Handles photos from the camera or picker according to what they were taken for. */
+  const onCaptured = async (files: Iterable<Blob> | ArrayLike<Blob> | null) => {
+    const c = capture.current
+    capture.current = { purpose: 'gallery' }
+    if (c.purpose === 'photo') {
+      const [p] = await addPhotos(files ? [Array.from(files)[0]] : null, { attr: true })
+      if (p) setField(c.key!, p.id, c.unitId)
+      return
+    }
+    const added = await addPhotos(files, { unitId: photoUnit(c.unitId) })
+    if (!added[0]) return
+    if (c.purpose === 'label') {
+      setOcrUnit(c.unitId)
+      setOcrImage(added[0].blob)
+    } else if (c.purpose === 'ocr') {
+      setOcrField({ key: c.key!, unitId: c.unitId, label: c.label! })
+      setOcrImage(added[0].blob)
+    }
+  }
+
+  const readLabel = (unitId?: string) => startCapture({ purpose: 'label', unitId })
+
+  const photoFields: PhotoFields = {
+    photo: (pid) => photos.find((p) => p.id === pid)?.blob,
+    pickPhoto: (t) => startCapture({ purpose: 'photo', ...t }),
+    scanText: (t, label) => startCapture({ purpose: 'ocr', ...t, label }),
   }
 
   const ocrUnitIndex = model.units.findIndex((u) => u.id === ocrUnit)
   const unitName = ocrUnitIndex >= 0 ? unitLabel(model.units[ocrUnitIndex], ocrUnitIndex) : undefined
   const ocrLabel = (key: string, label: string) => (isPerUnit(key) ? (unitName ? `${unitName} ${label}` : `${label} (next unit)`) : label)
-  const textAttrs = (category?.attributes ?? []).filter((d) => ['text', 'number', 'url'].includes(d.type))
+  const textAttrs = (category?.attributes ?? []).filter((d) => ['text', 'number', 'currency', 'url', 'ocr'].includes(d.type))
   const ocrTargets: OcrTarget[] = [
     { key: 'name', label: 'Name' },
     ...(['serialNumber', 'upc', 'price', 'location'] as const).map((k) => ({ key: k, label: ocrLabel(k, coreField(k).label) })),
@@ -221,15 +273,16 @@ export default function ItemForm() {
       if (def) key = `a:${def.id}`
       else {
         key = customKey(name)
-        if (!model.customs.some((c) => c.trim() === name)) setModel((m) => ({ ...m, customs: [...m.customs, name!] }))
+        if (!model.customs.some((c) => c.name.trim() === name)) setModel((m) => ({ ...m, customs: [...m.customs, { name: name!, type: 'text' }] }))
       }
     }
     let v: AttrValue = value
-    const def = key.startsWith('a:') ? category?.attributes.find((a) => a.id === key.slice(2)) : undefined
-    if (key === 'price' || def?.type === 'number') {
+    const type = fieldOf(key)?.def?.type
+    if (type === 'photo') return
+    if (key === 'price' || type === 'number' || type === 'currency') {
       const n = parseFloat(value.replace(/[^\d.,-]/g, '').replace(',', '.'))
       if (Number.isNaN(n)) return
-      v = key === 'price' ? String(n) : n
+      v = type === 'number' ? n : String(n)
     }
     setField(key, v, ocrUnit, key === 'notes')
   }
@@ -245,6 +298,23 @@ export default function ItemForm() {
     setSaving(true)
     const now = Date.now()
     const { quantity: unitCount, ...fieldsOut } = fromModel(model, category)
+    // Photo fields' photos that are no longer used are deleted; unit photos whose unit is gone become shared.
+    const photoKeys = fields.filter((f) => f.def?.type === 'photo').map((f) => f.key)
+    const used = new Set<unknown>()
+    for (const k of photoKeys) {
+      used.add(model.shared[k])
+      for (const u of fieldsOut.units ?? []) used.add(u.values[k])
+    }
+    const keptUnits = new Set((fieldsOut.perUnit ?? []).includes(PHOTOS_KEY) ? (fieldsOut.units ?? []).map((u) => u.id) : [])
+    const unusedAttrPhotos = photos.filter((p) => p.attr && !used.has(p.id)).map((p) => p.id)
+    const keptPhotos = photos
+      .filter((p) => !unusedAttrPhotos.includes(p.id))
+      .map((p) => {
+        if (!p.unitId || keptUnits.has(p.unitId)) return p
+        const rest = { ...p }
+        delete rest.unitId
+        return rest
+      })
     const item: Item = {
       id: original?.id ?? newId(),
       name: draft.name.trim(),
@@ -254,22 +324,35 @@ export default function ItemForm() {
       createdAt: original?.createdAt ?? now,
       updatedAt: nextVersion(original?.updatedAt),
     }
-    await saveItem(item, { put: photos.map((p) => ({ ...p, itemId: item.id })), remove: removedPhotos })
+    await saveItem(item, { put: keptPhotos.map((p) => ({ ...p, itemId: item.id })), remove: [...removedPhotos, ...unusedAttrPhotos] })
     nav(`/items/${item.id}`, { replace: true })
   }
 
-  const customRow = (name: string, i: number) => {
+  const customRow = (c: CustomDef, i: number) => {
+    const name = c.name
     const key = customKey(name)
-    const f: FieldInfo = { key, label: name || 'Attribute', kind: 'custom', likelyUnique: false }
+    const f: FieldInfo = fieldOf(key) ?? { key, label: name || 'Attribute', kind: 'custom', likelyUnique: false }
     return (
-      <div className="custom-row" key={i}>
-        <input
-          placeholder="Name"
-          aria-label="Attribute name"
-          value={name}
-          className={name.trim() && name.trim() === duplicateCustom ? 'invalid' : undefined}
-          onChange={(e) => setModel((m) => renameCustom(m, i, e.target.value))}
-        />
+      <div className="custom-attr" key={i}>
+        <div className="custom-head">
+          <input
+            placeholder="Name"
+            aria-label="Attribute name"
+            value={name}
+            className={name.trim() && name.trim() === duplicateCustom ? 'invalid' : undefined}
+            onChange={(e) => setModel((m) => renameCustom(m, i, e.target.value))}
+          />
+          <select aria-label="Attribute type" value={c.type} onChange={(e) => setModel((m) => setCustomType(m, i, e.target.value as AttrType))}>
+            {CUSTOM_ATTR_TYPES.map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="icon-btn" aria-label="Remove attribute" onClick={() => setModel((m) => removeCustom(m, i))}>
+            ✕
+          </button>
+        </div>
         {!name.trim() ? (
           <input placeholder="Name it first" aria-label="Attribute value" disabled />
         ) : isPerUnit(key) ? (
@@ -277,200 +360,251 @@ export default function ItemForm() {
         ) : (
           <FieldInput field={f} id={`custom-${i}`} bare value={model.shared[key]} onChange={(v) => setField(key, v)} />
         )}
-        <button type="button" className="icon-btn" aria-label="Remove attribute" onClick={() => setModel((m) => removeCustom(m, i))}>
-          ✕
-        </button>
       </div>
     )
   }
 
+  /** A photo thumbnail with remove and read-text buttons, and a unit picker when photos are per unit. */
+  const photoCell = (p: Photo) => (
+    <div key={p.id} className="photo-cell">
+      <PhotoImg blob={p.blob} alt="" />
+      <button type="button" className="icon-btn remove" aria-label="Remove photo" onClick={() => removePhoto(p.id)}>
+        ✕
+      </button>
+      <button
+        type="button"
+        className="icon-btn read"
+        aria-label="Read text from photo"
+        title="Read text"
+        onClick={() => {
+          setOcrUnit(photoUnit(p.unitId))
+          setOcrImage(p.blob)
+        }}
+      >
+        Aa
+      </button>
+      {photosPerUnit && (
+        <select
+          className="photo-unit"
+          aria-label="Photo belongs to"
+          value={p.unitId && unitIds.has(p.unitId) ? p.unitId : ''}
+          onChange={(e) =>
+            setPhotos((all) =>
+              all.map((x) => {
+                if (x.id !== p.id) return x
+                const next = { ...x }
+                if (e.target.value) next.unitId = e.target.value
+                else delete next.unitId
+                return next
+              }),
+            )
+          }
+        >
+          <option value="">Shared</option>
+          {model.units.map((u, i) => (
+            <option key={u.id} value={u.id}>
+              Unit {unitLabel(u, i)}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  )
+  const galleryPhotos = photos.filter((p) => !p.attr && !photoUnit(p.unitId))
+  const unitPhotoList = (unitId: string) => photos.filter((p) => !p.attr && p.unitId === unitId)
+
   return (
-    <form className="page form" onSubmit={onSubmit}>
-      <h1>{original ? 'Edit item' : 'New item'}</h1>
-      <datalist id="locations">{locations?.map((l) => <option key={l} value={l} />)}</datalist>
+    <PhotoFieldsContext.Provider value={photoFields}>
+      <form className="page form" onSubmit={onSubmit}>
+        <h1>{original ? 'Edit item' : 'New item'}</h1>
+        <datalist id="locations">
+          {locations?.map((l) => (
+            <option key={l} value={l} />
+          ))}
+        </datalist>
 
-      <div className="field">
-        <label htmlFor="name">Name *</label>
-        <input id="name" required autoFocus={!original} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-      </div>
-
-      <div className="grid2">
         <div className="field">
-          <label htmlFor="category">Category</label>
-          <select id="category" value={draft.categoryId} onChange={(e) => changeCategory(e.target.value)}>
-            <option value="">None</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+          <label htmlFor="name">Name *</label>
+          <input id="name" required autoFocus={!original} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
         </div>
-        {shared('location')}
-        {shared('condition')}
-        <div className="field">
-          <label htmlFor="quantity">Quantity</label>
-          {split ? (
-            <button type="button" className="per-unit-note" id="quantity" onClick={jumpToUnits}>
-              {model.units.length} unit{model.units.length === 1 ? '' : 's'} ↓
-            </button>
-          ) : (
-            <input
-              id="quantity"
-              type="number"
-              inputMode="numeric"
-              min={0}
-              value={draft.quantity}
-              onChange={(e) => setDraft({ ...draft, quantity: e.target.value })}
-            />
-          )}
+
+        <div className="grid2">
+          <div className="field">
+            <label htmlFor="category">Category</label>
+            <select id="category" value={draft.categoryId} onChange={(e) => changeCategory(e.target.value)}>
+              <option value="">None</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {shared('location')}
+          {shared('condition')}
+          <div className="field">
+            <label htmlFor="quantity">Quantity</label>
+            {split ? (
+              <button type="button" className="per-unit-note" id="quantity" onClick={jumpToUnits}>
+                {model.units.length} unit{model.units.length === 1 ? '' : 's'} ↓
+              </button>
+            ) : (
+              <input
+                id="quantity"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                value={draft.quantity}
+                onChange={(e) => setDraft({ ...draft, quantity: e.target.value })}
+              />
+            )}
+          </div>
+          {shared('price')}
+          {shared('purchaseDate')}
+          {shared('serialNumber')}
+          {shared('upc')}
         </div>
-        {shared('price')}
-        {shared('purchaseDate')}
-        {shared('serialNumber')}
-        {shared('upc')}
-      </div>
 
-      {(quantity >= 2 || split) && (
-        <UnitsEditor
-          model={model}
-          setModel={setModel}
-          fields={fields}
-          quantity={quantity}
-          newUnits={newUnits}
-          onAdded={(ids) => {
-            setNewUnits((s) => new Set([...s, ...ids]))
-            setTimeout(() => {
-              const card = document.getElementById(`unit-${ids[0]}`)
-              card?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-              card?.querySelector<HTMLInputElement>('.grid2 input, .grid2 select')?.focus({ preventScroll: true })
-            }, 50)
-          }}
-          onScan={(unitId, key) => setScanTarget({ key, unitId })}
-          onReadLabel={readLabel}
-        />
-      )}
-
-      {category && category.attributes.length > 0 && (
-        <fieldset>
-          <legend>{category.name} details</legend>
-          <div className="grid2">{category.attributes.map((def) => shared(`a:${def.id}`))}</div>
-        </fieldset>
-      )}
-
-      <fieldset>
-        <legend>Custom attributes</legend>
-        {model.customs.map(customRow)}
-        {duplicateCustom && <p className="small error">Two attributes are named “{duplicateCustom}”. Rename one to save.</p>}
-        <button type="button" onClick={() => setModel((m) => ({ ...m, customs: [...m.customs, ''] }))}>
-          + Add attribute
-        </button>
-      </fieldset>
-
-      <fieldset>
-        <legend>Photos</legend>
-        {photos.length > 0 && (
-          <div className="photo-grid">
-            {photos.map((p) => (
-              <div key={p.id} className="photo-cell">
-                <PhotoImg blob={p.blob} alt="" />
-                <button type="button" className="icon-btn remove" aria-label="Remove photo" onClick={() => removePhoto(p.id)}>
-                  ✕
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn read"
-                  aria-label="Read text from photo"
-                  title="Read text"
-                  onClick={() => {
-                    setOcrUnit(undefined)
-                    setOcrImage(p.blob)
-                  }}
-                >
-                  Aa
+        {(quantity >= 2 || split) && (
+          <UnitsEditor
+            model={model}
+            setModel={setModel}
+            fields={fields}
+            quantity={quantity}
+            newUnits={newUnits}
+            onAdded={(ids) => {
+              setNewUnits((s) => new Set([...s, ...ids]))
+              setTimeout(() => {
+                const card = document.getElementById(`unit-${ids[0]}`)
+                card?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                card?.querySelector<HTMLInputElement>('.grid2 input, .grid2 select')?.focus({ preventScroll: true })
+              }, 50)
+            }}
+            onScan={(unitId, key) => setScanTarget({ key, unitId })}
+            onReadLabel={readLabel}
+            unitHasPhotos={(uid) => unitPhotoList(uid).length > 0}
+            unitPhotos={(uid) => (
+              <div className="unit-photos">
+                {unitPhotoList(uid).length > 0 && <div className="photo-grid">{unitPhotoList(uid).map(photoCell)}</div>}
+                <button type="button" onClick={() => startCapture({ purpose: 'unitPhoto', unitId: uid })}>
+                  📷 Add photo
                 </button>
               </div>
-            ))}
-          </div>
+            )}
+          />
         )}
-        <div className="actions wrap photo-actions">
-          {cameraMode === 'native' && (
-            <label className="button primary">
-              📷 Take photo
-              <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => addPhotos(e.target.files).then(() => (e.target.value = ''))} />
-            </label>
-          )}
-          {cameraMode === 'webcam' && (
-            <button type="button" className="primary" onClick={() => setCamera('photo')}>
-              📷 Take photo
-            </button>
-          )}
-          <button type="button" onClick={() => readLabel()}>
-            🔎 {cameraMode === 'none' ? 'Read a label' : 'Scan a label'}
+
+        {category && category.attributes.length > 0 && (
+          <fieldset>
+            <legend>{category.name} details</legend>
+            <div className="grid2">{category.attributes.map((def) => shared(`a:${def.id}`))}</div>
+          </fieldset>
+        )}
+
+        <fieldset>
+          <legend>Custom attributes</legend>
+          {model.customs.map(customRow)}
+          {duplicateCustom && <p className="small error">Two attributes are named “{duplicateCustom}”. Rename one to save.</p>}
+          <button type="button" onClick={() => setModel((m) => ({ ...m, customs: [...m.customs, { name: '', type: 'text' }] }))}>
+            + Add attribute
           </button>
-          <label className="button">
-            🖼 Choose photos
-            <input type="file" accept="image/*" multiple hidden onChange={(e) => addPhotos(e.target.files).then(() => (e.target.value = ''))} />
-          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>{photosPerUnit ? 'Shared photos' : 'Photos'}</legend>
+          {photosPerUnit && <p className="muted small">Photos of a single unit are kept with that unit. These are shared by all of them.</p>}
+          {galleryPhotos.length > 0 && <div className="photo-grid">{galleryPhotos.map(photoCell)}</div>}
+          <div className="actions wrap photo-actions">
+            {cameraMode === 'native' && (
+              <label className="button primary">
+                📷 Take photo
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  hidden
+                  onChange={(e) => addPhotos(e.target.files).then(() => (e.target.value = ''))}
+                />
+              </label>
+            )}
+            {cameraMode === 'webcam' && (
+              <button type="button" className="primary" onClick={() => setCamera('photo')}>
+                📷 Take photo
+              </button>
+            )}
+            <button type="button" onClick={() => readLabel()}>
+              🔎 {cameraMode === 'none' ? 'Read a label' : 'Scan a label'}
+            </button>
+            <label className="button">
+              🖼 Choose photos
+              <input type="file" accept="image/*" multiple hidden onChange={(e) => addPhotos(e.target.files).then(() => (e.target.value = ''))} />
+            </label>
+          </div>
+          {/* Shared by every "scan a label" button: opens the camera on phones, a file picker elsewhere. */}
+          <input
+            ref={labelInput}
+            type="file"
+            accept="image/*"
+            capture={cameraMode === 'native' ? 'environment' : undefined}
+            hidden
+            onChange={(e) => onCaptured(e.target.files).then(() => (e.target.value = ''))}
+          />
+          {/* Photo fields and unit photos: phones offer the camera or the photo library. */}
+          <input ref={pickInput} type="file" accept="image/*" hidden onChange={(e) => onCaptured(e.target.files).then(() => (e.target.value = ''))} />
+          <p className="muted small">Tap “Aa” on a photo, or scan a label, to read serial numbers, model numbers and other text from it.</p>
+        </fieldset>
+
+        {isPerUnit('notes') ? (
+          <PerUnitNote label="Notes" onJump={jumpToUnits} />
+        ) : (
+          <FieldInput field={coreField('notes')} id="notes" value={model.shared.notes} onChange={(v) => setField('notes', v)} />
+        )}
+
+        <div className="actions sticky">
+          <button type="button" onClick={() => nav(-1)}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={saving || !draft.name.trim() || !!duplicateCustom}>
+            Save
+          </button>
         </div>
-        {/* Shared by every "scan a label" button: opens the camera on phones, a file picker elsewhere. */}
-        <input
-          ref={labelInput}
-          type="file"
-          accept="image/*"
-          capture={cameraMode === 'native' ? 'environment' : undefined}
-          hidden
-          onChange={(e) =>
-            addPhotos(e.target.files).then((added) => {
-              e.target.value = ''
-              if (added[0]) setOcrImage(added[0].blob)
-            })
-          }
-        />
-        <p className="muted small">Tap “Aa” on a photo, or scan a label, to read serial numbers, model numbers and other text from it.</p>
-      </fieldset>
 
-      {isPerUnit('notes') ? (
-        <PerUnitNote label="Notes" onJump={jumpToUnits} />
-      ) : (
-        <FieldInput field={coreField('notes')} id="notes" value={model.shared.notes} onChange={(v) => setField('notes', v)} />
-      )}
-
-      <div className="actions sticky">
-        <button type="button" onClick={() => nav(-1)}>
-          Cancel
-        </button>
-        <button type="submit" className="primary" disabled={saving || !draft.name.trim() || !!duplicateCustom}>
-          Save
-        </button>
-      </div>
-
-      {camera && (
-        <CameraCapture
-          title={camera === 'label' ? 'Scan a label' : 'Take photo'}
-          onClose={() => setCamera(undefined)}
-          onCapture={async (blob) => {
-            const mode = camera
-            setCamera(undefined)
-            const [added] = await addPhotos([blob])
-            if (mode === 'label' && added) setOcrImage(added.blob)
-          }}
-        />
-      )}
-      {ocrImage && (
-        <OcrPanel
-          image={ocrImage}
-          targets={ocrTargets}
-          onApply={applyOcr}
-          onClose={() => {
-            setOcrImage(undefined)
-            setOcrUnit(undefined)
-          }}
-        />
-      )}
-      {scanTarget && <BarcodeScanner onResult={onScan} onClose={() => setScanTarget(undefined)} />}
-    </form>
+        {camera && (
+          <CameraCapture
+            title={camera === 'label' ? 'Scan a label' : 'Take photo'}
+            onClose={() => setCamera(undefined)}
+            onCapture={async (blob) => {
+              const mode = camera
+              setCamera(undefined)
+              if (mode === 'label') await onCaptured([blob])
+              else await addPhotos([blob])
+            }}
+          />
+        )}
+        {ocrImage && (
+          <OcrPanel
+            image={ocrImage}
+            single={!!ocrField}
+            targets={ocrField ? [{ key: 'field', label: ocrField.label }] : ocrTargets}
+            onApply={ocrField ? (_, value) => setField(ocrField.key, value, ocrField.unitId) : applyOcr}
+            onClose={() => {
+              setOcrImage(undefined)
+              setOcrUnit(undefined)
+              setOcrField(undefined)
+            }}
+          />
+        )}
+        {scanTarget && <BarcodeScanner onResult={onScan} onClose={() => setScanTarget(undefined)} />}
+      </form>
+    </PhotoFieldsContext.Provider>
   )
+}
+
+interface Capture {
+  purpose: 'gallery' | 'label' | 'ocr' | 'photo' | 'unitPhoto'
+  key?: string
+  unitId?: string
+  label?: string
 }
 
 /** OCR target keys use `attr:<id>` for category details; field keys use `a:<id>`. */

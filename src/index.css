@@ -263,3 +263,21 @@ input.invalid { border-color: var(--danger); }
 .units-table th, .units-table td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border); vertical-align: top; }
 .units-table th { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
 .units-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
+
+/* ---------- attribute types: money, photo, text from photo ---------- */
+.money { display: flex; align-items: center; gap: 0.4rem; }
+.money span { color: var(--muted); font-weight: 600; min-width: 1ch; }
+.money input { flex: 1; min-width: 0; }
+.photo-field { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.photo-field img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+.photo-field-actions { display: flex; gap: 0.4rem; align-items: center; }
+.custom-attr { border-bottom: 1px dashed var(--border); padding-bottom: 0.6rem; margin-bottom: 0.6rem; display: grid; gap: 0.4rem; }
+.custom-head { display: grid; grid-template-columns: 1fr auto auto; gap: 0.4rem; }
+.custom-head select { width: auto; max-width: 9.5rem; }
+.photo-unit { position: absolute; left: 4px; right: 4px; bottom: 4px; min-height: 30px; padding: 2px 4px; font-size: 12px; background: rgb(0 0 0 / 0.65); color: #fff; border-color: transparent; }
+.unit-photos { margin-bottom: 0.6rem; }
+.unit-photos .photo-grid { margin-bottom: 0.5rem; }
+.cell-photos { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+.cell-photo { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; display: block; }
+.attr-photo { width: 120px; max-width: 100%; border-radius: 8px; display: block; margin-left: auto; }
+.photo-cell:has(.photo-unit) .read { bottom: auto; top: 4px; left: 4px; right: auto; }

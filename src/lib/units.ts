@@ -1,4 +1,4 @@
-import type { AttrValue, AttributeDef, Category, Condition, Item, Unit } from './db'
+import type { AttrType, AttrValue, AttributeDef, Category, Condition, Item, Unit } from './db'
 
 /**
  * Per-unit tracking.
@@ -11,6 +11,7 @@ import type { AttrValue, AttributeDef, Category, Condition, Item, Unit } from '.
  *   core detail      → its Item property name, e.g. 'serialNumber', 'price'
  *   category detail  → 'a:<AttributeDef.id>'
  *   custom attribute → 'c:<attribute name>'
+ *   photos           → 'photos' (no value: photos carry a unitId instead)
  */
 
 export const CORE_FIELDS = [
@@ -37,18 +38,32 @@ export interface FieldInfo {
 const UNIQUE_RE = /serial|s\/n|\bsn\b|imei|\bmac\b|\bvin\b|asset|\btag\b|licen[cs]e|registration|engrav|\bid\b|identifier|frame number/i
 export const isLikelyUnique = (label: string) => UNIQUE_RE.test(label)
 
+export const PHOTOS_KEY = 'photos'
+
+/** A custom attribute's name and type, as edited in the form. */
+export interface CustomDef {
+  name: string
+  type: AttrType
+}
+
+/** The AttributeDef-like description of a custom attribute, so it renders like a category one. */
+export const customDef = (c: CustomDef): AttributeDef => ({ id: customKey(c.name), name: c.name.trim(), type: c.type })
+
+/** Type a category attribute becomes when it turns into a custom attribute. */
+const asCustomType = (t: AttrType): AttrType => (t === 'select' || t === 'boolean' ? 'text' : t)
+
 export const attrKey = (defId: string) => `a:${defId}`
 export const customKey = (name: string) => `c:${name.trim()}`
 
 /** Every detail that can be tracked per unit, likely-unique ones first. */
-export function splittableFields(category: Category | undefined, customNames: string[]): FieldInfo[] {
+export function splittableFields(category: Category | undefined, customs: CustomDef[]): FieldInfo[] {
   const fields: FieldInfo[] = [
     ...CORE_FIELDS.map((f) => ({ key: f.key, label: f.label, kind: 'core' as const, likelyUnique: f.key === 'serialNumber' })),
+    { key: PHOTOS_KEY, label: 'Photos', kind: 'core', likelyUnique: false },
     ...(category?.attributes ?? []).map((d) => ({ key: attrKey(d.id), label: d.name, kind: 'attr' as const, def: d, likelyUnique: isLikelyUnique(d.name) })),
-    ...customNames
-      .map((n) => n.trim())
-      .filter(Boolean)
-      .map((n) => ({ key: customKey(n), label: n, kind: 'custom' as const, likelyUnique: isLikelyUnique(n) })),
+    ...customs
+      .filter((c) => c.name.trim())
+      .map((c) => ({ key: customKey(c.name), label: c.name.trim(), kind: 'custom' as const, def: customDef(c), likelyUnique: isLikelyUnique(c.name) })),
   ]
   return [...fields.filter((f) => f.likelyUnique), ...fields.filter((f) => !f.likelyUnique)]
 }
@@ -101,8 +116,8 @@ export function unitSearchText(item: Item): string {
 
 export interface FieldModel {
   shared: Record<string, AttrValue>
-  /** Custom attribute names, in order. Their key is customKey(name). */
-  customs: string[]
+  /** Custom attributes, in order. Their key is customKey(name). */
+  customs: CustomDef[]
   perUnit: string[]
   units: Unit[]
 }
@@ -117,7 +132,7 @@ export function toModel(item: Item): FieldModel {
   for (const c of item.customAttributes) if (c.value) shared[customKey(c.name)] = c.value
   return {
     shared,
-    customs: item.customAttributes.map((c) => c.name),
+    customs: item.customAttributes.map((c) => ({ name: c.name, type: c.type ?? 'text' })),
     perUnit: [...(item.perUnit ?? [])],
     units: (item.units ?? []).map((u) => ({ ...u, values: { ...u.values } })),
   }
@@ -127,7 +142,7 @@ export function toModel(item: Item): FieldModel {
 export function normalizeValue(key: string, v: AttrValue | undefined, def?: AttributeDef): AttrValue | undefined {
   if (empty(v)) return undefined
   if (typeof v === 'boolean') return v
-  if (key === 'price' || def?.type === 'number') {
+  if (key === 'price' || def?.type === 'number' || def?.type === 'currency') {
     const n = typeof v === 'number' ? v : Number(String(v).trim())
     return Number.isNaN(n) ? undefined : n
   }
@@ -143,10 +158,11 @@ export type ModelFields = Pick<
 /** Builds the stored item fields from the model, dropping details that no longer exist. */
 export function fromModel(m: FieldModel, category: Category | undefined): ModelFields & { quantity?: number } {
   const defs = new Map((category?.attributes ?? []).map((d) => [d.id, d]))
-  const customs = [...new Set(m.customs.map((n) => n.trim()).filter(Boolean))]
+  const customs = new Map<string, AttributeDef>()
+  for (const c of m.customs) if (c.name.trim() && !customs.has(c.name.trim())) customs.set(c.name.trim(), customDef(c))
   const valid = (key: string) =>
-    CORE_KEYS.has(key) || (key.startsWith('a:') && defs.has(key.slice(2))) || (key.startsWith('c:') && customs.includes(key.slice(2)))
-  const defOf = (key: string) => (key.startsWith('a:') ? defs.get(key.slice(2)) : undefined)
+    CORE_KEYS.has(key) || key === PHOTOS_KEY || (key.startsWith('a:') && defs.has(key.slice(2))) || (key.startsWith('c:') && customs.has(key.slice(2)))
+  const defOf = (key: string) => (key.startsWith('a:') ? defs.get(key.slice(2)) : key.startsWith('c:') ? customs.get(key.slice(2)) : undefined)
   const perUnit = m.units.length ? m.perUnit.filter(valid) : []
   const split = new Set(perUnit)
   const shared = (key: string) => (split.has(key) ? undefined : normalizeValue(key, m.shared[key], defOf(key)))
@@ -165,7 +181,11 @@ export function fromModel(m: FieldModel, category: Category | undefined): ModelF
     condition: shared('condition') as Condition | undefined,
     notes: shared('notes') as string | undefined,
     attributes,
-    customAttributes: customs.map((name) => ({ name, value: split.has(customKey(name)) ? '' : String(shared(customKey(name)) ?? '') })),
+    customAttributes: [...customs.values()].map(({ name, type }) => ({
+      name,
+      value: split.has(customKey(name)) ? '' : String(shared(customKey(name)) ?? ''),
+      ...(type !== 'text' ? { type } : {}),
+    })),
     perUnit: undefined,
     units: undefined,
   }
@@ -269,12 +289,32 @@ const renameKey = (m: FieldModel, from: string, to: string): FieldModel => {
 /** Renames a custom attribute, carrying its shared and per-unit values along. */
 export function renameCustom(m: FieldModel, index: number, name: string): FieldModel {
   const old = m.customs[index]
-  const next = renameKey(m, customKey(old), customKey(name))
-  return { ...next, customs: m.customs.map((c, i) => (i === index ? name : c)) }
+  const next = renameKey(m, customKey(old.name), customKey(name))
+  return { ...next, customs: m.customs.map((c, i) => (i === index ? { ...c, name } : c)) }
+}
+
+/** Changes a custom attribute's type. Switching to or from a photo clears its values (they don't convert). */
+export function setCustomType(m: FieldModel, index: number, type: AttrType): FieldModel {
+  const old = m.customs[index]
+  const customs = m.customs.map((c, i) => (i === index ? { ...c, type } : c))
+  if ((old.type === 'photo') === (type === 'photo')) return { ...m, customs }
+  const key = customKey(old.name)
+  const shared = { ...m.shared }
+  delete shared[key]
+  return {
+    ...m,
+    customs,
+    shared,
+    units: m.units.map((u) => {
+      const values = { ...u.values }
+      delete values[key]
+      return { ...u, values }
+    }),
+  }
 }
 
 export function removeCustom(m: FieldModel, index: number): FieldModel {
-  const key = customKey(m.customs[index])
+  const key = customKey(m.customs[index].name)
   const shared = { ...m.shared }
   delete shared[key]
   const perUnit = m.perUnit.filter((k) => k !== key)
@@ -310,9 +350,9 @@ export function remapCategory(m: FieldModel, from: Category | undefined, to: Cat
       out = renameKey(out, key, attrKey(target.id))
     } else {
       let name = def.name.trim()
-      while (out.customs.some((c) => c.trim() === name)) name += ' (old)'
+      while (out.customs.some((c) => c.name.trim() === name)) name += ' (old)'
       out = renameKey(out, key, customKey(name))
-      out = { ...out, customs: [...out.customs, name] }
+      out = { ...out, customs: [...out.customs, { name, type: asCustomType(def.type) }] }
       // Booleans become text, like other custom attribute values.
       if (typeof out.shared[customKey(name)] === 'boolean') out.shared[customKey(name)] = out.shared[customKey(name)] ? 'Yes' : 'No'
       out.units.forEach((u) => {
@@ -325,9 +365,11 @@ export function remapCategory(m: FieldModel, from: Category | undefined, to: Cat
 
 /** For duplicating an item: same structure, fresh unit ids, likely-unique values cleared. */
 export function cloneForCopy(m: FieldModel, fields: FieldInfo[]): FieldModel {
-  const unique = new Set(fields.filter((f) => f.likelyUnique).map((f) => f.key))
+  // Photo values point at the original item's photos, which aren't copied.
+  const unique = new Set(fields.filter((f) => f.likelyUnique || f.def?.type === 'photo').map((f) => f.key))
   const shared = { ...m.shared }
   delete shared.serialNumber
+  for (const k of unique) delete shared[k]
   return {
     ...m,
     shared,
@@ -345,6 +387,7 @@ export function cloneForCopy(m: FieldModel, fields: FieldInfo[]): FieldModel {
 export function fieldLabel(key: string, category: Category | undefined): string {
   const core = CORE_FIELDS.find((f) => f.key === key)
   if (core) return core.label
+  if (key === PHOTOS_KEY) return 'Photos'
   if (key.startsWith('a:')) return category?.attributes.find((d) => d.id === key.slice(2))?.name ?? 'Detail'
   return key.slice(2)
 }
@@ -355,6 +398,16 @@ export function perUnitColumns(item: Item, category: Category | undefined): { ke
   return item.perUnit!.map((key) => ({
     key,
     label: fieldLabel(key, category),
-    def: key.startsWith('a:') ? category?.attributes.find((d) => d.id === key.slice(2)) : undefined,
+    def: fieldDef(item, category, key),
   }))
+}
+
+/** The attribute definition (type) behind a category or custom detail key. */
+export function fieldDef(item: Pick<Item, 'customAttributes'>, category: Category | undefined, key: string): AttributeDef | undefined {
+  if (key.startsWith('a:')) return category?.attributes.find((d) => d.id === key.slice(2))
+  if (key.startsWith('c:')) {
+    const c = item.customAttributes.find((x) => x.name.trim() === key.slice(2))
+    return c && customDef({ name: c.name, type: c.type ?? 'text' })
+  }
+  return undefined
 }
