@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { extractSuggestions, recognize, type OcrSuggestion } from '../lib/ocr'
+import { OcrDownloadError, extractSuggestions, recognize, type OcrSuggestion } from '../lib/ocr'
+import { PhotoEditor } from './PhotoEditor'
 import { useObjectURL } from './hooks'
 
 export interface OcrTarget {
@@ -18,7 +19,11 @@ interface Props {
 
 /** Runs on-device text recognition on a photo and lets the user send text into form fields. */
 export function OcrPanel({ image, targets, onApply, onClose, single }: Props) {
-  const url = useObjectURL(image)
+  // The image being read: the photo, or a cropped/rotated copy of it (the stored photo is unchanged).
+  const [current, setCurrent] = useState(image)
+  const [attempt, setAttempt] = useState(0)
+  const [editing, setEditing] = useState(false)
+  const url = useObjectURL(current)
   const [lines, setLines] = useState<string[]>()
   const [suggestions, setSuggestions] = useState<OcrSuggestion[]>([])
   const [progress, setProgress] = useState<{ p: number; status: string }>({ p: 0, status: 'Starting…' })
@@ -28,17 +33,28 @@ export function OcrPanel({ image, targets, onApply, onClose, single }: Props) {
 
   useEffect(() => {
     let cancelled = false
-    recognize(image, (p, status) => !cancelled && setProgress({ p, status }))
+    recognize(current, (p, status) => !cancelled && setProgress({ p, status }))
       .then((l) => {
         if (cancelled) return
         setLines(l)
         setSuggestions(extractSuggestions(l))
       })
-      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : String(e)))
+      .catch((e) => !cancelled && setError(e instanceof OcrDownloadError ? e.message : `Text recognition failed: ${e instanceof Error ? e.message : String(e)}`))
     return () => {
       cancelled = true
     }
-  }, [image])
+  }, [current, attempt])
+
+  /** Reads the text again, e.g. after a failed download or on an edited image. */
+  const rerun = (img = current) => {
+    setLines(undefined)
+    setSuggestions([])
+    setError(undefined)
+    setSelected(undefined)
+    setProgress({ p: 0, status: 'Starting…' })
+    setCurrent(img)
+    setAttempt((a) => a + 1)
+  }
 
   const apply = (key: string, value: string, label: string) => {
     onApply(key, value)
@@ -57,7 +73,18 @@ export function OcrPanel({ image, targets, onApply, onClose, single }: Props) {
           </div>
         </div>
 
-        {error && <p className="error">Text recognition failed: {error}</p>}
+        <div className="ocr-tools">
+          <button type="button" onClick={() => setEditing(true)}>
+            ✂ Crop &amp; rotate
+          </button>
+          {error && (
+            <button type="button" className="primary" onClick={() => rerun()}>
+              Try again
+            </button>
+          )}
+        </div>
+        {lines && lines.length < 3 && <p className="muted small">Not much text found? Crop to the label and turn it upright, then it reads again.</p>}
+        {error && <p className="error">{error}</p>}
         {!lines && !error && (
           <div className="progress">
             <progress value={progress.p} max={1} />
@@ -120,6 +147,18 @@ export function OcrPanel({ image, targets, onApply, onClose, single }: Props) {
         <button type="button" className="primary" onClick={onClose}>
           Done
         </button>
+        {editing && (
+          <PhotoEditor
+            image={current}
+            title="Crop & rotate for reading"
+            saveLabel="Read this"
+            onClose={() => setEditing(false)}
+            onSave={(edited) => {
+              setEditing(false)
+              rerun(edited)
+            }}
+          />
+        )}
       </div>
     </div>
   )

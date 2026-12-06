@@ -94,6 +94,8 @@ export interface Photo {
   unitId?: string
   /** True for a photo attribute's value (e.g. a receipt): not shown in the gallery. */
   attr?: boolean
+  /** Set when the picture itself was edited (cropped/rotated), so other devices fetch the new file. */
+  fileVersion?: number
 }
 
 export const photoVersion = (p: Pick<Photo, 'createdAt' | 'updatedAt'>) => p.updatedAt ?? p.createdAt
@@ -180,6 +182,7 @@ export async function saveItem(item: Item, photos: { put?: Photo[]; remove?: str
     for (const p of photos.put ?? []) {
       const old = before.get(p.id)
       if (!old) changedPhotos.push(p)
+      else if ((old.fileVersion ?? 0) !== (p.fileVersion ?? 0)) changedPhotos.push({ ...p, updatedAt: nextVersion(Math.max(photoVersion(old), p.fileVersion ?? 0)) })
       else if ((old.unitId ?? '') !== (p.unitId ?? '') || !!old.attr !== !!p.attr) {
         changedPhotos.push({ ...p, blob: old.blob, updatedAt: nextVersion(photoVersion(old)) })
       }

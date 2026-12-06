@@ -26,6 +26,7 @@ interface PhotoMeta {
   updatedAt?: number
   unitId?: string
   attr?: boolean
+  fileVersion?: number
 }
 
 function describeError(e: unknown): string {
@@ -237,6 +238,7 @@ export class SyncEngine {
         ...(p.updatedAt !== undefined && { updatedAt: p.updatedAt }),
         ...(p.unitId && { unitId: p.unitId }),
         ...(p.attr && { attr: true }),
+        ...(p.fileVersion && { fileVersion: p.fileVersion }),
       }
       return { id: p.id, kind: 'photo', data: await encryptRecord(key, vaultId, 'photo', p.id, meta), updated_at: photoVersion(p) }
     }
@@ -272,7 +274,9 @@ export class SyncEngine {
     if (row.kind === 'photo' && !row.deleted) {
       const meta = await decryptRecord<PhotoMeta>(key, vaultId, 'photo', row.id, row.data!)
       photo = { meta }
-      if (!(await d.photos.get(row.id))) {
+      const local = await d.photos.get(row.id)
+      // Download when the photo is new here, or its picture was edited (cropped/rotated) elsewhere.
+      if (!local || ((meta.fileVersion ?? 0) !== (local.fileVersion ?? 0) && row.updated_at > photoVersion(local))) {
         const sealed = await this.transport.downloadFile(vaultId, row.id)
         photo.blob = await decryptFile(key, vaultId, row.id, sealed, meta.type)
       }
@@ -288,10 +292,10 @@ export class SyncEngine {
         else if (photo) {
           const local = await d.photos.get(row.id)
           if (local && photoVersion(local) >= row.updated_at && !pending) return
-          const blob = local?.blob ?? photo.blob
+          const blob = photo.blob ?? local?.blob
           if (blob) {
-            const { itemId, createdAt, updatedAt, unitId, attr } = photo.meta
-            await d.photos.put({ id: row.id, itemId, createdAt, blob, updatedAt, unitId, attr })
+            const { itemId, createdAt, updatedAt, unitId, attr, fileVersion } = photo.meta
+            await d.photos.put({ id: row.id, itemId, createdAt, blob, updatedAt, unitId, attr, fileVersion })
           }
         }
       } else {

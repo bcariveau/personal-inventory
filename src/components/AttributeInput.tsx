@@ -74,6 +74,11 @@ export function AttributeInput({ def, value, onChange, id = `attr-${def.id}`, ta
             <button type="button" disabled={!photos || !target} onClick={() => photos!.pickPhoto(target!)}>
               📷 {blob ? 'Replace' : 'Add photo'}
             </button>
+            {blob && (
+              <button type="button" className="icon-btn" aria-label={`Crop or rotate ${def.name} photo`} title="Crop & rotate" onClick={() => photos!.editPhoto(String(value))}>
+                ✎
+              </button>
+            )}
             {value !== undefined && (
               <button type="button" className="icon-btn" aria-label={`Remove ${def.name} photo`} onClick={() => onChange(undefined)}>
                 ✕

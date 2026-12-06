@@ -30,6 +30,7 @@ import { BarcodeScanner } from '../components/BarcodeScanner'
 import { PhotoImg } from '../components/Thumb'
 import { OcrPanel, type OcrTarget } from '../components/OcrPanel'
 import { CameraCapture, useCameraMode } from '../components/CameraCapture'
+import { PhotoEditor } from '../components/PhotoEditor'
 import { PhotoFieldsContext, type FieldTarget, type PhotoFields } from '../components/photoFields'
 
 interface Draft {
@@ -68,6 +69,8 @@ export default function ItemForm() {
   const [ocrUnit, setOcrUnit] = useState<string>()
   /** A "text from photo" field being filled from a scan. */
   const [ocrField, setOcrField] = useState<FieldTarget & { label: string }>()
+  /** The photo open in the crop & rotate editor. */
+  const [editingPhoto, setEditingPhoto] = useState<string>()
   const [camera, setCamera] = useState<'photo' | 'label'>()
   const [newUnits, setNewUnits] = useState<Set<string>>(new Set())
   /** What the next captured or picked photo is for. */
@@ -245,7 +248,9 @@ export default function ItemForm() {
     photo: (pid) => photos.find((p) => p.id === pid)?.blob,
     pickPhoto: (t) => startCapture({ purpose: 'photo', ...t }),
     scanText: (t, label) => startCapture({ purpose: 'ocr', ...t, label }),
+    editPhoto: (pid) => setEditingPhoto(pid),
   }
+  const photoBeingEdited = photos.find((p) => p.id === editingPhoto)
 
   const ocrUnitIndex = model.units.findIndex((u) => u.id === ocrUnit)
   const unitName = ocrUnitIndex >= 0 ? unitLabel(model.units[ocrUnitIndex], ocrUnitIndex) : undefined
@@ -385,6 +390,9 @@ export default function ItemForm() {
       <PhotoImg blob={p.blob} alt="" />
       <button type="button" className="icon-btn remove" aria-label="Remove photo" onClick={() => removePhoto(p.id)}>
         ✕
+      </button>
+      <button type="button" className="icon-btn edit" aria-label="Crop or rotate photo" title="Crop & rotate" onClick={() => setEditingPhoto(p.id)}>
+        ✎
       </button>
       <button
         type="button"
@@ -610,6 +618,17 @@ export default function ItemForm() {
           />
         )}
         {scanTarget && <BarcodeScanner onResult={onScan} onClose={() => setScanTarget(undefined)} />}
+        {photoBeingEdited && (
+          <PhotoEditor
+            image={photoBeingEdited.blob}
+            title="Crop & rotate"
+            onClose={() => setEditingPhoto(undefined)}
+            onSave={(blob) => {
+              setPhotos((all) => all.map((x) => (x.id === photoBeingEdited.id ? { ...x, blob, fileVersion: nextVersion(x.fileVersion) } : x)))
+              setEditingPhoto(undefined)
+            }}
+          />
+        )}
       </form>
     </PhotoFieldsContext.Provider>
   )

@@ -247,6 +247,21 @@ describe('end-to-end encrypted sync', () => {
     expect((await dbB.photos.get(photo.id))?.unitId).toBeUndefined()
   })
 
+  it('a cropped or rotated photo replaces the picture on other devices', async () => {
+    const { a, b, tv } = await setup()
+    const [photo] = await dbA.photos.toArray()
+    const edited = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' })
+    await saveItem({ ...tv, updatedAt: Date.now() + 10 }, { put: [{ ...photo, blob: edited, fileVersion: Date.now() }] }, dbA)
+    await a.sync()
+    await b.sync()
+    const onB = await dbB.photos.get(photo.id)
+    expect(new Uint8Array(await onB!.blob.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]))
+    // Syncing again doesn't download it a second time.
+    const downloads = server.downloads
+    await b.sync()
+    expect(server.downloads).toBe(downloads)
+  })
+
   it('latest change wins when both edit offline, on both devices', async () => {
     const { a, b, tv } = await setup()
     const t = Date.now()

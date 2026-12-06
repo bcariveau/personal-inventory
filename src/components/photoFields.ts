@@ -14,6 +14,8 @@ export interface PhotoFields {
   pickPhoto: (target: FieldTarget) => void
   /** Takes or picks a photo, reads its text, and lets the user put it into the field. */
   scanText: (target: FieldTarget, label: string) => void
+  /** Opens the crop & rotate editor for a photo. */
+  editPhoto: (id: string) => void
 }
 
 export const PhotoFieldsContext = createContext<PhotoFields | undefined>(undefined)
