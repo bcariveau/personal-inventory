@@ -5,6 +5,7 @@ import { db, deleteItem, formatAttrValue, type AttrValue, type AttributeDef } fr
 import { PHOTOS_KEY, customDef, isSplit, itemTotalValue, perUnitColumns, unitLabel } from '../lib/units'
 import { formatDate, formatPrice } from '../lib/format'
 import { PhotoImg, StoredPhoto } from '../components/Thumb'
+import { pickFeatured } from '../lib/photos'
 
 export default function ItemDetail() {
   const { id } = useParams()
@@ -30,7 +31,10 @@ export default function ItemDetail() {
   const total = itemTotalValue(item)
   const unitPhotos = (unitId: string) => (photos ?? []).filter((p) => !p.attr && p.unitId === unitId)
   const validUnits = new Set(split && item.perUnit!.includes(PHOTOS_KEY) ? item.units!.map((u) => u.id) : [])
-  const gallery = (photos ?? []).filter((p) => !p.attr && !(p.unitId && validUnits.has(p.unitId)))
+  // The featured photo comes first (even a unit's photo), then the other shared photos.
+  const featured = pickFeatured(photos ?? [], item.featuredPhotoId)
+  const shared = (photos ?? []).filter((p) => !p.attr && !(p.unitId && validUnits.has(p.unitId)) && p.id !== featured?.id)
+  const gallery = featured ? [featured, ...shared] : shared
   /** A detail's value for display: photos as images, money and dates formatted. */
   const show = (key: string, def: AttributeDef | undefined, v: AttrValue | undefined, unitId?: string): ReactNode => {
     if (key === PHOTOS_KEY && unitId) {

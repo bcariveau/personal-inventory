@@ -132,7 +132,7 @@ export default function ItemList() {
             {filtered.map((it) => (
               <li key={it.id}>
                 <Link to={`/items/${it.id}`} className="row">
-                  <Thumb itemId={it.id} name={it.name} />
+                  <Thumb itemId={it.id} name={it.name} featured={it.featuredPhotoId} />
                   <div className="row-main">
                     <strong>
                       {it.name}

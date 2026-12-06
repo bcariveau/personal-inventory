@@ -76,6 +76,8 @@ export interface Item {
   attributes: Record<string, AttrValue>
   /** Free-form per-item attributes. */
   customAttributes: CustomAttribute[]
+  /** The photo shown first on the item page and as its thumbnail. Missing means the oldest shared photo. */
+  featuredPhotoId?: string
   /** Details tracked separately for each unit (see lib/units.ts). When set, quantity = units.length. */
   perUnit?: string[]
   units?: Unit[]

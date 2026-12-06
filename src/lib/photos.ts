@@ -1,3 +1,5 @@
+import type { Photo } from './db'
+
 /** Downscale an image file to keep IndexedDB usage reasonable. */
 export async function resizeImage(file: Blob, maxDim = 1600, quality = 0.85): Promise<Blob> {
   try {
@@ -17,4 +19,13 @@ export async function resizeImage(file: Blob, maxDim = 1600, quality = 0.85): Pr
   } catch {
     return file
   }
+}
+
+/**
+ * The photo to show first for an item: the one the user featured, else the oldest shared photo,
+ * else the oldest unit photo. Photo-field photos (receipts and the like) are never used.
+ */
+export function pickFeatured<T extends Pick<Photo, 'id' | 'attr' | 'createdAt' | 'unitId'>>(photos: T[], featuredId?: string): T | undefined {
+  const usable = photos.filter((p) => !p.attr).sort((a, b) => a.createdAt - b.createdAt)
+  return usable.find((p) => p.id === featuredId) ?? usable.find((p) => !p.unitId) ?? usable[0]
 }
