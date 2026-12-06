@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { CUSTOM_ATTR_TYPES, db, newId, saveItem, nextVersion, type AttrType, type AttrValue, type Item, type Photo } from '../lib/db'
-import { resizeImage } from '../lib/photos'
+import { pickFeatured, resizeImage } from '../lib/photos'
 import {
   CORE_FIELDS,
   PHOTOS_KEY,
@@ -69,6 +69,8 @@ export default function ItemForm() {
   const [ocrUnit, setOcrUnit] = useState<string>()
   /** A "text from photo" field being filled from a scan. */
   const [ocrField, setOcrField] = useState<FieldTarget & { label: string }>()
+  /** The photo the user picked to show first; undefined means the default (oldest shared photo). */
+  const [featured, setFeatured] = useState<string>()
   /** The photo open in the crop & rotate editor. */
   const [editingPhoto, setEditingPhoto] = useState<string>()
   const [camera, setCamera] = useState<'photo' | 'label'>()
@@ -86,6 +88,7 @@ export default function ItemForm() {
         if (!it) return nav('/', { replace: true })
         setOriginal(it)
         setDraft({ name: it.name, categoryId: it.categoryId ?? '', quantity: String(it.quantity ?? 1), model: toModel(it) })
+        setFeatured(it.featuredPhotoId)
         setPhotos(await db.photos.where('itemId').equals(id).sortBy('createdAt'))
       } else if (copyFrom) {
         const it = await db.items.get(copyFrom)
@@ -328,6 +331,7 @@ export default function ItemForm() {
       categoryId: draft.categoryId || undefined,
       ...fieldsOut,
       quantity: unitCount ?? quantity,
+      featuredPhotoId: keptPhotos.some((p) => p.id === featured && !p.attr) ? featured : undefined,
       createdAt: original?.createdAt ?? now,
       updatedAt: nextVersion(original?.updatedAt),
     }
@@ -385,9 +389,20 @@ export default function ItemForm() {
   }
 
   /** A photo thumbnail with remove and read-text buttons, and a unit picker when photos are per unit. */
+  const featuredPhoto = pickFeatured(photos, featured)
   const photoCell = (p: Photo) => (
-    <div key={p.id} className="photo-cell">
+    <div key={p.id} className={`photo-cell${p.id === featuredPhoto?.id ? ' featured' : ''}`}>
       <PhotoImg blob={p.blob} alt="" />
+      <button
+        type="button"
+        className="icon-btn star"
+        aria-pressed={p.id === featuredPhoto?.id}
+        aria-label={p.id === featuredPhoto?.id ? 'Featured photo' : 'Make this the featured photo'}
+        title={p.id === featuredPhoto?.id ? 'Featured photo' : 'Feature this photo'}
+        onClick={() => setFeatured(p.id)}
+      >
+        {p.id === featuredPhoto?.id ? '★' : '☆'}
+      </button>
       <button type="button" className="icon-btn remove" aria-label="Remove photo" onClick={() => removePhoto(p.id)}>
         ✕
       </button>
@@ -574,7 +589,7 @@ export default function ItemForm() {
           />
           {/* Photo fields and unit photos: phones offer the camera or the photo library. */}
           <input ref={pickInput} type="file" accept="image/*" hidden onChange={(e) => onCaptured(e.target.files).then(() => (e.target.value = ''))} />
-          <p className="muted small">Tap “Aa” on a photo, or scan a label, to read serial numbers, model numbers and other text from it.</p>
+          <p className="muted small">Tap ★ to choose the featured photo, shown at the top of the item. Tap “Aa”, or scan a label, to read serial numbers, model numbers and other text.</p>
         </fieldset>
 
         {isPerUnit('notes') ? (
