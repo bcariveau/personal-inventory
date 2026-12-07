@@ -98,7 +98,11 @@ export interface Photo {
   attr?: boolean
   /** Set when the picture itself was edited (cropped/rotated), so other devices fetch the new file. */
   fileVersion?: number
+  /** What the photo shows, e.g. "serial label", "receipt"; searchable. */
+  tags?: string[]
 }
+
+const sameTags = (a?: string[], b?: string[]) => (a ?? []).join('\u0000') === (b ?? []).join('\u0000')
 
 export const photoVersion = (p: Pick<Photo, 'createdAt' | 'updatedAt'>) => p.updatedAt ?? p.createdAt
 
@@ -185,7 +189,7 @@ export async function saveItem(item: Item, photos: { put?: Photo[]; remove?: str
       const old = before.get(p.id)
       if (!old) changedPhotos.push(p)
       else if ((old.fileVersion ?? 0) !== (p.fileVersion ?? 0)) changedPhotos.push({ ...p, updatedAt: nextVersion(Math.max(photoVersion(old), p.fileVersion ?? 0)) })
-      else if ((old.unitId ?? '') !== (p.unitId ?? '') || !!old.attr !== !!p.attr) {
+      else if ((old.unitId ?? '') !== (p.unitId ?? '') || !!old.attr !== !!p.attr || !sameTags(old.tags, p.tags)) {
         changedPhotos.push({ ...p, blob: old.blob, updatedAt: nextVersion(photoVersion(old)) })
       }
     }
