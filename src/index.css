@@ -139,13 +139,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 .photo-cell .remove { top: 4px; right: 4px; }
 .photo-cell .read { bottom: 4px; right: 4px; font-weight: 700; }
 
-.detail .gallery { display: flex; gap: 0.5rem; overflow-x: auto; scroll-snap-type: x mandatory; margin: -1rem -1rem 1rem; }
-.detail .gallery figure { margin: 0; position: relative; flex-shrink: 0; scroll-snap-align: start; }
-.detail .gallery img { display: block; height: 260px; max-width: 90vw; object-fit: cover; }
-.detail .gallery figure:only-child { width: 100%; }
-.detail .gallery figure:only-child img { width: 100%; max-width: none; }
-.detail .gallery figcaption { position: absolute; left: 0.5rem; bottom: 0.5rem; right: 0.5rem; display: flex; flex-wrap: wrap; gap: 0.3rem; }
-.detail .gallery figcaption .tag-chip { background: rgb(0 0 0 / 0.65); color: #fff; border-color: transparent; }
 .fields { margin: 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .fields > div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.6rem 0.85rem; }
 .fields > div + div { border-top: 1px solid var(--border); }
@@ -329,3 +322,64 @@ input.invalid { border-color: var(--danger); }
 .tags-sheet { gap: 0.75rem; }
 .tags-sheet .input-row { align-items: flex-start; }
 .suggest-list.inline { position: static; margin-top: 0.3rem; box-shadow: none; max-height: 13rem; }
+
+/* ---------- photo carousel (item page) ---------- */
+.carousel { margin: -1rem -1rem 1rem; }
+.carousel-frame { position: relative; background: #0d0f13; }
+.carousel-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.carousel-track::-webkit-scrollbar { display: none; }
+.carousel-slide {
+  position: relative; flex: 0 0 100%; scroll-snap-align: center; scroll-snap-stop: always;
+  height: min(62vw, 46vh, 420px); min-height: 220px; padding: 0; border: none; border-radius: 0; overflow: hidden; background: transparent; cursor: zoom-in;
+}
+.carousel-slide img { position: absolute; inset: 0; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; }
+.carousel-slide .main { object-fit: contain; }
+.carousel-slide .backdrop { object-fit: cover; filter: blur(22px) brightness(0.55); transform: scale(1.15); }
+.carousel-count, .carousel-hint {
+  position: absolute; top: 0.6rem; padding: 0.15rem 0.55rem; border-radius: 99px; background: rgb(0 0 0 / 0.55); color: #fff; font-size: 0.8rem; pointer-events: none;
+}
+.carousel-count { right: 0.6rem; font-variant-numeric: tabular-nums; }
+.carousel-hint { left: 0.6rem; }
+.carousel-tags { position: absolute; left: 0.6rem; right: 0.6rem; bottom: 0.6rem; display: flex; flex-wrap: wrap; gap: 0.3rem; pointer-events: none; }
+.carousel-tags .tag-chip, .viewer-tags .tag-chip { background: rgb(0 0 0 / 0.65); color: #fff; border-color: transparent; }
+.carousel-nav {
+  position: absolute; top: 50%; translate: 0 -50%; width: 40px; height: 40px; min-height: 0; padding: 0; border: none; border-radius: 50%;
+  background: rgb(0 0 0 / 0.5); color: #fff; font-size: 1.6rem; line-height: 1; display: none;
+}
+.carousel-nav.prev { left: 0.6rem; }
+.carousel-nav.next { right: 0.6rem; }
+.carousel-nav:disabled { opacity: 0; pointer-events: none; }
+@media (hover: hover) and (pointer: fine) { .carousel-nav { display: block; } }
+.carousel-thumbs { display: flex; gap: 0.4rem; overflow-x: auto; padding: 0.5rem 1rem 0; scrollbar-width: none; }
+.carousel-thumbs button { flex: 0 0 auto; width: 52px; height: 52px; min-height: 0; padding: 0; border: 2px solid transparent; border-radius: 8px; overflow: hidden; background: var(--surface); opacity: 0.6; }
+.carousel-thumbs button.active { border-color: var(--accent); opacity: 1; }
+.carousel-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-btn { padding: 0; min-height: 0; border: none; background: none; border-radius: 6px; cursor: zoom-in; line-height: 0; }
+
+/* ---------- full-screen photo viewer ---------- */
+.viewer { position: fixed; inset: 0; z-index: 100; background: #000; color: #fff; display: flex; flex-direction: column; }
+.viewer-bar {
+  position: absolute; z-index: 2; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  padding: calc(0.5rem + env(safe-area-inset-top)) 0.75rem 0.5rem; background: linear-gradient(rgb(0 0 0 / 0.6), transparent);
+}
+.viewer-bar button { min-height: 44px; border: none; border-radius: 99px; background: rgb(255 255 255 / 0.14); color: #fff; padding: 0 1rem; font-size: 1rem; }
+.viewer-zoom { min-width: 44px; font-size: 1.3rem !important; padding: 0 !important; }
+.viewer-count { font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+.viewer-stage { position: relative; flex: 1; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: zoom-in; }
+.viewer-stage.zoomed { cursor: grab; }
+.viewer-stage.zoomed.dragging { cursor: grabbing; }
+.viewer-track { display: flex; height: 100%; transition: transform 0.28s ease; }
+.viewer-stage.dragging .viewer-track { transition: none; }
+.viewer-slide { flex: 0 0 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.viewer-slide img { max-width: 100%; max-height: 100%; transform-origin: center; transition: transform 0.2s ease; will-change: transform; -webkit-user-drag: none; }
+.viewer-stage.dragging .viewer-slide img { transition: none; }
+.viewer-nav {
+  position: absolute; z-index: 2; top: 50%; translate: 0 -50%; width: 48px; height: 48px; min-height: 0; padding: 0; border: none; border-radius: 50%;
+  background: rgb(255 255 255 / 0.14); color: #fff; font-size: 1.8rem; line-height: 1; display: none;
+}
+.viewer-nav.prev { left: 0.75rem; }
+.viewer-nav.next { right: 0.75rem; }
+.viewer-nav:disabled { opacity: 0; pointer-events: none; }
+@media (hover: hover) and (pointer: fine) { .viewer-nav { display: block; } }
+.viewer-tags { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3rem; padding: 1.5rem 1rem calc(0.75rem + env(safe-area-inset-bottom)); background: linear-gradient(transparent, rgb(0 0 0 / 0.6)); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .viewer-track, .viewer-slide img { transition: none; } }

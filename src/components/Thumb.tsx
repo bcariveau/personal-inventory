@@ -20,9 +20,3 @@ export function PhotoImg({ blob, alt, className }: { blob: Blob; alt: string; cl
   const url = useObjectURL(blob)
   return url ? <img src={url} alt={alt} className={className} /> : null
 }
-
-/** A stored photo by id, e.g. a photo attribute's value. */
-export function StoredPhoto({ id, alt, className }: { id: string; alt: string; className?: string }) {
-  const photo = useLiveQuery(() => db.photos.get(id), [id])
-  return photo ? <PhotoImg blob={photo.blob} alt={alt} className={className} /> : null
-}
