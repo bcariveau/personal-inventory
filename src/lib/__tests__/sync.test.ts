@@ -247,6 +247,16 @@ describe('end-to-end encrypted sync', () => {
     expect((await dbB.photos.get(photo.id))?.unitId).toBeUndefined()
   })
 
+  it('photo tags sync, encrypted', async () => {
+    const { a, b, tv } = await setup()
+    const [photo] = await dbB.photos.toArray()
+    await saveItem({ ...tv, updatedAt: Date.now() + 10 }, { put: [{ ...photo, tags: ['serial label', 'back'] }] }, dbB)
+    await b.sync()
+    await a.sync()
+    expect((await dbA.photos.get(photo.id))?.tags).toEqual(['serial label', 'back'])
+    expect(JSON.stringify([...server.records.values()])).not.toContain('serial label')
+  })
+
   it('a cropped or rotated photo replaces the picture on other devices', async () => {
     const { a, b, tv } = await setup()
     const [photo] = await dbA.photos.toArray()

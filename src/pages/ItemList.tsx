@@ -42,6 +42,12 @@ export default function ItemList() {
   const [sort, setSort] = useState<Sort>('updated')
   const items = useLiveQuery(() => db.items.toArray(), [])
   const categories = useLiveQuery(() => db.categories.orderBy('name').toArray(), [])
+  // Photo tags per item, so searching "receipt" finds items with a photo tagged that way.
+  const photoTags = useLiveQuery(async () => {
+    const byItem = new Map<string, string>()
+    for (const p of await db.photos.toArray()) if (p.tags?.length) byItem.set(p.itemId, `${byItem.get(p.itemId) ?? ''} ${p.tags.join(' ')}`)
+    return byItem
+  }, [])
 
   const set = (k: string, v: string) => {
     const next = new URLSearchParams(params)
@@ -62,7 +68,7 @@ export default function ItemList() {
       if (cat === '_none' ? it.categoryId : cat && it.categoryId !== cat) return false
       if (loc && !itemLocations(it).includes(loc)) return false
       if (!needle) return true
-      const attrText = [...Object.values(it.attributes), ...it.customAttributes.flatMap((c) => [c.name, c.value])].join(' ')
+      const attrText = [...Object.values(it.attributes), ...it.customAttributes.flatMap((c) => [c.name, c.value]), photoTags?.get(it.id) ?? ''].join(' ')
       return matches(it, needle, attrText)
     })
     const cmp: Record<Sort, (a: Item, b: Item) => number> = {
@@ -72,7 +78,7 @@ export default function ItemList() {
       location: (a, b) => (itemLocations(a)[0] ?? '￿').localeCompare(itemLocations(b)[0] ?? '￿'),
     }
     return out.sort(cmp[sort])
-  }, [items, q, cat, loc, sort])
+  }, [items, q, cat, loc, sort, photoTags])
 
   const total = filtered.reduce((s, i) => s + (itemTotalValue(i) ?? 0), 0)
   const catName = new Map((categories ?? []).map((c) => [c.id, c.name]))

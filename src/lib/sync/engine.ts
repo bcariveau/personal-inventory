@@ -27,6 +27,7 @@ interface PhotoMeta {
   unitId?: string
   attr?: boolean
   fileVersion?: number
+  tags?: string[]
 }
 
 function describeError(e: unknown): string {
@@ -239,6 +240,7 @@ export class SyncEngine {
         ...(p.unitId && { unitId: p.unitId }),
         ...(p.attr && { attr: true }),
         ...(p.fileVersion && { fileVersion: p.fileVersion }),
+        ...(p.tags?.length && { tags: p.tags }),
       }
       return { id: p.id, kind: 'photo', data: await encryptRecord(key, vaultId, 'photo', p.id, meta), updated_at: photoVersion(p) }
     }
@@ -294,8 +296,8 @@ export class SyncEngine {
           if (local && photoVersion(local) >= row.updated_at && !pending) return
           const blob = photo.blob ?? local?.blob
           if (blob) {
-            const { itemId, createdAt, updatedAt, unitId, attr, fileVersion } = photo.meta
-            await d.photos.put({ id: row.id, itemId, createdAt, blob, updatedAt, unitId, attr, fileVersion })
+            const { itemId, createdAt, updatedAt, unitId, attr, fileVersion, tags } = photo.meta
+            await d.photos.put({ id: row.id, itemId, createdAt, blob, updatedAt, unitId, attr, fileVersion, tags })
           }
         }
       } else {

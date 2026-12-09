@@ -14,6 +14,7 @@ interface PhotoJSON {
   unitId?: string
   attr?: boolean
   fileVersion?: number
+  tags?: string[]
 }
 
 export interface Backup {
@@ -64,6 +65,7 @@ export async function exportBackup(includePhotos = true): Promise<Backup> {
         ...(p.unitId && { unitId: p.unitId }),
         ...(p.attr && { attr: true }),
         ...(p.fileVersion && { fileVersion: p.fileVersion }),
+        ...(p.tags?.length && { tags: p.tags }),
       })),
     ),
   }
@@ -90,6 +92,7 @@ export async function importBackup(raw: unknown, mode: 'merge' | 'replace') {
     unitId: p.unitId,
     attr: p.attr,
     fileVersion: p.fileVersion,
+    tags: p.tags,
   }))
   let { categories, items } = b as Backup
   const syncing = isTrackingChanges()

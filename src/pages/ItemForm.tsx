@@ -31,6 +31,9 @@ import { PhotoImg } from '../components/Thumb'
 import { OcrPanel, type OcrTarget } from '../components/OcrPanel'
 import { CameraCapture, useCameraMode } from '../components/CameraCapture'
 import { PhotoEditor } from '../components/PhotoEditor'
+import { PhotoTagsSheet } from '../components/PhotoTags'
+import { SuggestInput } from '../components/SuggestInput'
+import { useFieldNameVocabulary, useTagVocabulary } from '../components/vocabHooks'
 import { PhotoFieldsContext, type FieldTarget, type PhotoFields } from '../components/photoFields'
 
 interface Draft {
@@ -73,6 +76,10 @@ export default function ItemForm() {
   const [featured, setFeatured] = useState<string>()
   /** The photo open in the crop & rotate editor. */
   const [editingPhoto, setEditingPhoto] = useState<string>()
+  /** The photo whose tags are being edited. */
+  const [taggingPhoto, setTaggingPhoto] = useState<string>()
+  const tagVocab = useTagVocabulary()
+  const fieldVocab = useFieldNameVocabulary()
   const [camera, setCamera] = useState<'photo' | 'label'>()
   const [newUnits, setNewUnits] = useState<Set<string>>(new Set())
   /** What the next captured or picked photo is for. */
@@ -346,12 +353,25 @@ export default function ItemForm() {
     return (
       <div className="custom-attr" key={i}>
         <div className="custom-head">
-          <input
+          <SuggestInput
             placeholder="Name"
-            aria-label="Attribute name"
+            ariaLabel="Attribute name"
             value={name}
             className={name.trim() && name.trim() === duplicateCustom ? 'invalid' : undefined}
-            onChange={(e) => setModel((m) => renameCustom(m, i, e.target.value))}
+            vocab={fieldVocab}
+            exclude={model.customs.filter((_, j) => j !== i).map((x) => x.name)}
+            hintCloseMatch
+            onChange={(v) => setModel((m) => renameCustom(m, i, v))}
+            onPick={(e) =>
+              setModel((m) => {
+                let next = renameCustom(m, i, e.value)
+                // A known field name brings its usual type, unless a value was already entered.
+                const usualType = CUSTOM_ATTR_TYPES.find((t) => t.value === e.type)?.value
+                const hasValue = next.shared[customKey(e.value)] !== undefined || next.perUnit.includes(customKey(e.value))
+                if (usualType && usualType !== next.customs[i].type && !hasValue) next = setCustomType(next, i, usualType)
+                return next
+              })
+            }
           />
           <select aria-label="Attribute type" value={c.type} onChange={(e) => setModel((m) => setCustomType(m, i, e.target.value as AttrType))}>
             {CUSTOM_ATTR_TYPES.map((t) => (
@@ -391,63 +411,74 @@ export default function ItemForm() {
   /** A photo thumbnail with remove and read-text buttons, and a unit picker when photos are per unit. */
   const featuredPhoto = pickFeatured(photos, featured)
   const photoCell = (p: Photo) => (
-    <div key={p.id} className={`photo-cell${p.id === featuredPhoto?.id ? ' featured' : ''}`}>
-      <PhotoImg blob={p.blob} alt="" />
-      <button
-        type="button"
-        className="icon-btn star"
-        aria-pressed={p.id === featuredPhoto?.id}
-        aria-label={p.id === featuredPhoto?.id ? 'Featured photo' : 'Make this the featured photo'}
-        title={p.id === featuredPhoto?.id ? 'Featured photo' : 'Feature this photo'}
-        onClick={() => setFeatured(p.id)}
-      >
-        {p.id === featuredPhoto?.id ? '★' : '☆'}
-      </button>
-      <button type="button" className="icon-btn remove" aria-label="Remove photo" onClick={() => removePhoto(p.id)}>
-        ✕
-      </button>
-      <button type="button" className="icon-btn edit" aria-label="Crop or rotate photo" title="Crop & rotate" onClick={() => setEditingPhoto(p.id)}>
-        ✎
-      </button>
-      <button
-        type="button"
-        className="icon-btn read"
-        aria-label="Read text from photo"
-        title="Read text"
-        onClick={() => {
-          setOcrUnit(photoUnit(p.unitId))
-          setOcrImage(p.blob)
-        }}
-      >
-        Aa
-      </button>
-      {photosPerUnit && (
-        <select
-          className="photo-unit"
-          aria-label="Photo belongs to"
-          value={p.unitId && unitIds.has(p.unitId) ? p.unitId : ''}
-          onChange={(e) =>
-            setPhotos((all) =>
-              all.map((x) => {
-                if (x.id !== p.id) return x
-                const next = { ...x }
-                if (e.target.value) next.unitId = e.target.value
-                else delete next.unitId
-                return next
-              }),
-            )
-          }
+    <div key={p.id} className="photo-tile">
+      <div className={`photo-cell${p.id === featuredPhoto?.id ? ' featured' : ''}`}>
+        <PhotoImg blob={p.blob} alt="" />
+        <button
+          type="button"
+          className="icon-btn star"
+          aria-pressed={p.id === featuredPhoto?.id}
+          aria-label={p.id === featuredPhoto?.id ? 'Featured photo' : 'Make this the featured photo'}
+          title={p.id === featuredPhoto?.id ? 'Featured photo' : 'Feature this photo'}
+          onClick={() => setFeatured(p.id)}
         >
-          <option value="">Shared</option>
-          {model.units.map((u, i) => (
-            <option key={u.id} value={u.id}>
-              Unit {unitLabel(u, i)}
-            </option>
-          ))}
-        </select>
-      )}
+          {p.id === featuredPhoto?.id ? '★' : '☆'}
+        </button>
+        <button type="button" className="icon-btn remove" aria-label="Remove photo" onClick={() => removePhoto(p.id)}>
+          ✕
+        </button>
+        <button type="button" className="icon-btn edit" aria-label="Crop or rotate photo" title="Crop & rotate" onClick={() => setEditingPhoto(p.id)}>
+          ✎
+        </button>
+        <button
+          type="button"
+          className="icon-btn read"
+          aria-label="Read text from photo"
+          title="Read text"
+          onClick={() => {
+            setOcrUnit(photoUnit(p.unitId))
+            setOcrImage(p.blob)
+          }}
+        >
+          Aa
+        </button>
+        {photosPerUnit && (
+          <select
+            className="photo-unit"
+            aria-label="Photo belongs to"
+            value={p.unitId && unitIds.has(p.unitId) ? p.unitId : ''}
+            onChange={(e) =>
+              setPhotos((all) =>
+                all.map((x) => {
+                  if (x.id !== p.id) return x
+                  const next = { ...x }
+                  if (e.target.value) next.unitId = e.target.value
+                  else delete next.unitId
+                  return next
+                }),
+              )
+            }
+          >
+            <option value="">Shared</option>
+            {model.units.map((u, i) => (
+              <option key={u.id} value={u.id}>
+                Unit {unitLabel(u, i)}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+      <button
+        type="button"
+        className={`photo-tags${p.tags?.length ? '' : ' empty'}`}
+        onClick={() => setTaggingPhoto(p.id)}
+        aria-label={`Tags: ${p.tags?.join(', ') || 'none'}. Edit tags`}
+      >
+        {p.tags?.length ? p.tags.join(', ') : '+ Tags'}
+      </button>
     </div>
   )
+  const photoBeingTagged = photos.find((p) => p.id === taggingPhoto)
   const galleryPhotos = photos.filter((p) => !p.attr && !photoUnit(p.unitId))
   const unitPhotoList = (unitId: string) => photos.filter((p) => !p.attr && p.unitId === unitId)
 
@@ -589,7 +620,10 @@ export default function ItemForm() {
           />
           {/* Photo fields and unit photos: phones offer the camera or the photo library. */}
           <input ref={pickInput} type="file" accept="image/*" hidden onChange={(e) => onCaptured(e.target.files).then(() => (e.target.value = ''))} />
-          <p className="muted small">Tap ★ to choose the featured photo, shown at the top of the item. Tap “Aa”, or scan a label, to read serial numbers, model numbers and other text.</p>
+          <p className="muted small">
+            Tap ★ to choose the featured photo, shown at the top of the item. Tag photos so search can find them. Tap “Aa”, or scan a label, to read serial
+            numbers, model numbers and other text.
+          </p>
         </fieldset>
 
         {isPerUnit('notes') ? (
@@ -633,6 +667,15 @@ export default function ItemForm() {
           />
         )}
         {scanTarget && <BarcodeScanner onResult={onScan} onClose={() => setScanTarget(undefined)} />}
+        {photoBeingTagged && (
+          <PhotoTagsSheet
+            photo={photoBeingTagged.blob}
+            tags={photoBeingTagged.tags ?? []}
+            vocab={tagVocab}
+            onChange={(tags) => setPhotos((all) => all.map((x) => (x.id === photoBeingTagged.id ? { ...x, tags } : x)))}
+            onClose={() => setTaggingPhoto(undefined)}
+          />
+        )}
         {photoBeingEdited && (
           <PhotoEditor
             image={photoBeingEdited.blob}

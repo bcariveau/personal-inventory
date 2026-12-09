@@ -75,7 +75,18 @@ export default function ItemDetail() {
       {gallery.length > 0 && (
         <div className="gallery">
           {gallery.map((p) => (
-            <PhotoImg key={p.id} blob={p.blob} alt={item.name} />
+            <figure key={p.id}>
+              <PhotoImg blob={p.blob} alt={p.tags?.length ? `${item.name}: ${p.tags.join(', ')}` : item.name} />
+              {p.tags?.length ? (
+                <figcaption>
+                  {p.tags.map((t) => (
+                    <span key={t} className="tag-chip">
+                      {t}
+                    </span>
+                  ))}
+                </figcaption>
+              ) : null}
+            </figure>
           ))}
         </div>
       )}
