@@ -1,21 +1,24 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { db, deleteItem, formatAttrValue, type AttrValue, type AttributeDef } from '../lib/db'
 import { PHOTOS_KEY, customDef, isSplit, itemTotalValue, perUnitColumns, unitLabel } from '../lib/units'
 import { formatDate, formatPrice } from '../lib/format'
-import { PhotoImg, StoredPhoto } from '../components/Thumb'
+import { PhotoImg } from '../components/Thumb'
+import { PhotoCarousel } from '../components/PhotoCarousel'
+import { PhotoViewer } from '../components/PhotoViewer'
 import { pickFeatured } from '../lib/photos'
 
 export default function ItemDetail() {
   const { id } = useParams()
   const nav = useNavigate()
   const item = useLiveQuery(() => db.items.get(id!), [id], null)
-  const category = useLiveQuery(
-    () => (item?.categoryId ? db.categories.get(item.categoryId) : undefined),
-    [item?.categoryId],
-  )
+  const category = useLiveQuery(() => (item?.categoryId ? db.categories.get(item.categoryId) : undefined), [item?.categoryId])
   const photos = useLiveQuery(() => db.photos.where('itemId').equals(id!).sortBy('createdAt'), [id])
+  // The full-screen viewer lives in the address (?photo=…), so the phone's Back button closes it.
+  const loc = useLocation()
+  const [params] = useSearchParams()
+  const viewing = params.get('photo') ?? undefined
 
   if (item === null) return null
   if (!item)
@@ -35,14 +38,41 @@ export default function ItemDetail() {
   const featured = pickFeatured(photos ?? [], item.featuredPhotoId)
   const shared = (photos ?? []).filter((p) => !p.attr && !(p.unitId && validUnits.has(p.unitId)) && p.id !== featured?.id)
   const gallery = featured ? [featured, ...shared] : shared
+  const openPhoto = (photoId: string) => nav({ search: `?photo=${photoId}` }, { state: { viewer: true } })
+  const closePhoto = () => ((loc.state as { viewer?: boolean } | null)?.viewer ? nav(-1) : nav({ search: '' }, { replace: true }))
+  // Which photos the viewer pages through: the gallery, a unit's photos, or just the one photo tapped.
+  const viewed = viewing ? photos?.find((p) => p.id === viewing) : undefined
+  const viewerList = !viewed
+    ? []
+    : gallery.some((p) => p.id === viewed.id)
+      ? gallery
+      : !viewed.attr && viewed.unitId && validUnits.has(viewed.unitId)
+        ? unitPhotos(viewed.unitId)
+        : [viewed]
+  const photoButton = (photoId: string, children: ReactNode, label: string) => (
+    <button type="button" className="photo-btn" onClick={() => openPhoto(photoId)} aria-label={`${label}. Open full screen`}>
+      {children}
+    </button>
+  )
   /** A detail's value for display: photos as images, money and dates formatted. */
   const show = (key: string, def: AttributeDef | undefined, v: AttrValue | undefined, unitId?: string): ReactNode => {
     if (key === PHOTOS_KEY && unitId) {
       const list = unitPhotos(unitId)
-      return list.length ? <span className="cell-photos">{list.map((p) => <PhotoImg key={p.id} blob={p.blob} alt="" className="cell-photo" />)}</span> : ''
+      return list.length ? (
+        <span className="cell-photos">
+          {list.map((p, i) => (
+            <span key={p.id}>{photoButton(p.id, <PhotoImg blob={p.blob} alt="" className="cell-photo" />, `Photo ${i + 1}`)}</span>
+          ))}
+        </span>
+      ) : (
+        ''
+      )
     }
     if (v === undefined || v === '') return ''
-    if (def?.type === 'photo') return <StoredPhoto id={String(v)} alt={def.name} className={unitId ? 'cell-photo' : 'attr-photo'} />
+    if (def?.type === 'photo') {
+      const p = photos?.find((x) => x.id === String(v))
+      return p ? photoButton(p.id, <PhotoImg blob={p.blob} alt={def.name} className={unitId ? 'cell-photo' : 'attr-photo'} />, def.name) : ''
+    }
     if (key === 'price') return formatPrice(v as number)
     if (key === 'purchaseDate' || def?.type === 'date') return formatDate(String(v))
     return formatAttrValue(def, v)
@@ -72,24 +102,7 @@ export default function ItemDetail() {
 
   return (
     <div className="page detail">
-      {gallery.length > 0 && (
-        <div className="gallery">
-          {gallery.map((p) => (
-            <figure key={p.id}>
-              <PhotoImg blob={p.blob} alt={p.tags?.length ? `${item.name}: ${p.tags.join(', ')}` : item.name} />
-              {p.tags?.length ? (
-                <figcaption>
-                  {p.tags.map((t) => (
-                    <span key={t} className="tag-chip">
-                      {t}
-                    </span>
-                  ))}
-                </figcaption>
-              ) : null}
-            </figure>
-          ))}
-        </div>
-      )}
+      {gallery.length > 0 && <PhotoCarousel photos={gallery} alt={item.name} activeId={viewing} onOpen={openPhoto} />}
       <h1>{item.name}</h1>
       <dl className="fields">
         {[...fields, ...catFields, ...customFields]
@@ -139,6 +152,18 @@ export default function ItemDetail() {
       <p className="muted small">
         Added {new Date(item.createdAt).toLocaleDateString()} · Updated {new Date(item.updatedAt).toLocaleString()}
       </p>
+      {viewed && (
+        <PhotoViewer
+          photos={viewerList}
+          index={Math.max(
+            0,
+            viewerList.findIndex((p) => p.id === viewed.id),
+          )}
+          alt={item.name}
+          onIndex={(i) => nav({ search: `?photo=${viewerList[i].id}` }, { replace: true, state: loc.state })}
+          onClose={closePhoto}
+        />
+      )}
       <div className="actions">
         <Link className="button primary" to={`/items/${item.id}/edit`}>
           Edit
